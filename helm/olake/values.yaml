@@ -1,3 +1,65 @@
+# @schema.root
+# title: "OLake Helm Chart Values Schema"
+# definitions:
+#   resourceQuantity:
+#     type: ["string", "number"]
+#     pattern: "^[0-9]+(\\.[0-9]+)?(m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$"
+#     minimum: 0
+#     description: "Kubernetes quantity, e.g. 500m, 2, 512Mi, 4Gi."
+#   resourceList:
+#     type: "object"
+#     properties:
+#       cpu: {"$ref": "#/definitions/resourceQuantity"}
+#       memory: {"$ref": "#/definitions/resourceQuantity"}
+#     additionalProperties: false
+#   resourceRequirements:
+#     type: "object"
+#     description: "CPU/memory requests and limits for job pods using this profile. Replaces the fallback profile's resources as a whole."
+#     properties:
+#       requests: {"$ref": "#/definitions/resourceList"}
+#       limits: {"$ref": "#/definitions/resourceList"}
+#     additionalProperties: false
+#   indexStorage:
+#     type: "object"
+#     properties:
+#       size:
+#         type: "string"
+#         pattern: "^[0-9]+(\\.[0-9]+)?(E|P|T|G|M|k|Ei|Pi|Ti|Gi|Mi|Ki)?$"
+#         description: "Requested volume size, e.g. 50Gi. Grow-only; Kubernetes rejects shrinking."
+#       storageClass:
+#         type: "string"
+#         description: "StorageClass for the index PVC. Empty falls back to global.storageClass, then the cluster default. Must be block storage."
+#       accessModes:
+#         type: "array"
+#         description: "Access modes for the index PVC."
+#         items:
+#           type: "string"
+#           enum: ["ReadWriteOnce", "ReadWriteOncePod", "ReadWriteMany", "ReadOnlyMany"]
+#       mountPath:
+#         type: "string"
+#         pattern: "^/.*"
+#         description: "Mount path inside the connector container."
+#       cacheSizeMB:
+#         type: "integer"
+#         minimum: 1
+#         description: "Pebble block cache size in megabytes, passed to the connector as OLAKE_INDEX_DB_CACHE_SIZE. Resident memory inside the connector pod, per stream."
+#       maxOpenFiles:
+#         type: "integer"
+#         minimum: 1
+#         description: "Maximum SSTable file descriptors Pebble keeps open, passed to the connector as OLAKE_INDEX_DB_MAX_OPEN_FILES."
+#       labels:
+#         type: "object"
+#         description: "Labels merged into the index PVC. These override the worker's app.kubernetes.io/* defaults; only olake.io/job-id is reserved. Merged per key with the \"default\" entry rather than replacing it."
+#         additionalProperties: {"type": "string"}
+#       annotations:
+#         type: "object"
+#         description: "Annotations applied to the index PVC, for backup tooling and similar. Merged per key with the \"default\" entry rather than replacing it."
+#         additionalProperties: {"type": "string"}
+#       existingClaim:
+#         type: "string"
+#         description: "Name of an existing PVC to mount instead of provisioning one."
+#     additionalProperties: false
+# @schema.root
 # -- Provide a name in place of olake for `app:` labels
 nameOverride: ""
 
@@ -43,6 +105,19 @@ global:
   #     linkerd.io/inject: enabled
   podAnnotations: {}
 
+  # @schema
+  # description: "Extra volumes added to connector job pods. Standard Kubernetes volume specs; each needs a unique name that is not job-storage or index-storage."
+  # type: "array"
+  # items:
+  #   type: "object"
+  #   required: ["name"]
+  #   properties:
+  #     name:
+  #       type: "string"
+  #       minLength: 1
+  #       not:
+  #         enum: ["job-storage", "index-storage"]
+  # @schema
   # -- Extra volumes added to connector job pods (the pods olake-workers spawns).
   # Standard Kubernetes volume specs. Mount them with extraJobVolumeMounts.
   # Referenced ConfigMaps/Secrets must exist in the release namespace.
@@ -56,6 +131,19 @@ global:
   #         secretName: my-client-key
   extraJobVolumes: []
 
+  # @schema
+  # description: "Mounts for global.extraJobVolumes. Each name must match an extraJobVolumes entry; mountPath must be unique, not '/', and not inside /mnt/config."
+  # type: "array"
+  # items:
+  #   type: "object"
+  #   required: ["name", "mountPath"]
+  #   properties:
+  #     name: {"type": "string", "minLength": 1}
+  #     mountPath:
+  #       type: "string"
+  #       pattern: "^/"
+  #       not: {"pattern": "^/+$|^/+mnt/+config(/|$)"}
+  # @schema
   # -- Mounts for the volumes above, applied to the connector container.
   # Every `name` must match an entry in extraJobVolumes; mountPath values must be unique and
   # cannot be `/` or inside the shared config directory (/mnt/config).
@@ -68,11 +156,64 @@ global:
   #       mountPath: /etc/ssl/client-key
   extraJobVolumeMounts: []
 
+  # @schema
+  # description: "[Deprecated] Mapping of JobIDs to node selectors for pod scheduling"
+  # type: "object"
+  # patternProperties:
+  #   "^[0-9]+$":
+  #     type: "object"
+  #     description: "Node selector configuration for a specific JobID. Each property represents a Kubernetes node label (key-value pair)."
+  #     additionalProperties:
+  #       type: "string"
+  #       pattern: "^[a-zA-Z0-9]([a-zA-Z0-9\\-_.]*[a-zA-Z0-9])?$"
+  #       maxLength: 63
+  #       description: "The value for a node label. Must follow Kubernetes label value format (RFC 1123)."
+  #     propertyNames:
+  #       pattern: "^[a-zA-Z0-9]([a-zA-Z0-9\\-_.]*[a-zA-Z0-9])?(/[a-zA-Z0-9]([a-zA-Z0-9\\-_.]*[a-zA-Z0-9])?)*$"
+  #       maxLength: 253
+  #       description: "Node label key. Must follow Kubernetes label key format (RFC 1123 DNS subdomain)."
+  # additionalProperties: false
+  # examples: [{"123": {"node-type": "gpu", "instance-size": "large"}, "456": {"node-type": "memory-optimized"}}]
+  # @schema
   # -- [DEPRECATED] JobID-based node mapping configuration
   # Use `global.jobProfiles` instead. This field will be removed in a future release.
   # Maps JobID (integer) to specific node labels for pod scheduling (NodeSelector only).
   jobMapping: {}
 
+  # @schema
+  # description: "Advanced scheduling profiles for specific JobIDs. Allows defining nodeSelector, tolerations, and affinity."
+  # type: "object"
+  # patternProperties:
+  #   "^[0-9]+$":
+  #     type: "object"
+  #     properties:
+  #       nodeSelector:
+  #         type: "object"
+  #         description: "Node labels for pod assignment."
+  #         additionalProperties: {"type": "string"}
+  #       tolerations:
+  #         type: "array"
+  #         description: "List of tolerations."
+  #         items:
+  #           type: "object"
+  #           properties:
+  #             key: {"type": "string"}
+  #             operator:
+  #               type: "string"
+  #               enum: ["Exists", "Equal"]
+  #             value: {"type": "string"}
+  #             effect:
+  #               type: "string"
+  #               enum: ["NoSchedule", "PreferNoSchedule", "NoExecute"]
+  #             tolerationSeconds: {"type": "integer"}
+  #       affinity:
+  #         type: "object"
+  #         description: "Kubernetes affinity/anti-affinity rules."
+  #         additionalProperties: true
+  #       resources: {"$ref": "#/definitions/resourceRequirements"}
+  #     additionalProperties: false
+  # additionalProperties: false
+  # @schema
   # -- JobID-based scheduling profiles for pods created by olake-workers
   # Supports full Kubernetes scheduling capabilities (NodeSelector, Tolerations, Affinity)
   # and optional compute resources (Resources).
@@ -168,6 +309,19 @@ global:
   #   - "nfs": NFS shared volume (DEPRECATED — currently default, will be removed end of 2026; switch to "s3")
   logFileStorageMode: "nfs"
 
+# @schema
+# description: "Per-job index volume settings. \"default\" holds the settings every job starts from; entries under \"jobs\" are deep-merged over it field by field. A job only gets a volume when its index_required advanced setting is true."
+# type: "object"
+# properties:
+#   default: {"$ref": "#/definitions/indexStorage"}
+#   jobs:
+#     type: "object"
+#     description: "Per-JobID overrides, deep-merged over \"default\" field by field."
+#     patternProperties:
+#       "^[0-9]+$": {"$ref": "#/definitions/indexStorage"}
+#     additionalProperties: false
+# additionalProperties: false
+# @schema
 # -- Per-job index volume for the Pebble index used by the Iceberg
 # positional-delete / deletion-vector write path. `default` holds the settings
 # every job starts from; entries under `jobs` are deep-merged over it field by
@@ -220,12 +374,18 @@ gitops:
 
 # OLake UI - Main application
 olakeUI:
+  # @schema
+  # type: [integer, string]
+  # @schema
   # -- Number of OLake UI replicas
   replicaCount: 1
 
   # -- OLake UI image configuration
   image:
     repository: olakego/ui
+    # @schema
+    # type: [string, number]
+    # @schema
     tag: latest
     pullPolicy: Always
 
@@ -250,6 +410,9 @@ olakeUI:
     # -- Service type (ClusterIP for internal, NodePort/LoadBalancer for external access)
     type: ClusterIP
     annotations: {}
+    # @schema
+    # type: [string, integer]
+    # @schema
     nodePort: "" # Only used if type is NodePort, can customize the nodeport
 
   # -- OLake UI resource requirements (optional overrides)
@@ -281,6 +444,19 @@ olakeUI:
   #     FEATURE_FLAG: "true"
   env: {}
 
+  # @schema
+  # description: "Extra volumes added to the OLake UI pod. Standard Kubernetes volume specs; names must not reuse a built-in volume."
+  # type: "array"
+  # items:
+  #   type: "object"
+  #   required: ["name"]
+  #   properties:
+  #     name:
+  #       type: "string"
+  #       minLength: 1
+  #       not:
+  #         enum: ["olake-config", "shared-storage", "registry-creds"]
+  # @schema
   # -- Extra volumes added to the OLake UI pod. Standard Kubernetes volume specs.
   # Referenced ConfigMaps/Secrets must exist in the release namespace, or the pod
   # stays in ContainerCreating.
@@ -291,6 +467,19 @@ olakeUI:
   #         name: custom-ca
   extraVolumes: []
 
+  # @schema
+  # description: "Mounts applied to the OLake UI container. Each name must match an extraVolumes entry or a built-in volume."
+  # type: "array"
+  # items:
+  #   type: "object"
+  #   required: ["name", "mountPath"]
+  #   properties:
+  #     name: {"type": "string", "minLength": 1}
+  #     mountPath:
+  #       type: "string"
+  #       pattern: "^/"
+  #       not: {"pattern": "^/+$"}
+  # @schema
   # -- Mounts applied to the OLake UI container. Each name must match an entry in
   # extraVolumes or a built-in volume. To trust a CA, mount the single file into
   # /etc/ssl/certs with subPath; mounting over the directory hides the default CAs.
@@ -364,9 +553,15 @@ olakeUI:
     # These values are used only if `existingSecret` is not provided.
     # When Fusion is enabled, the same credentials are used for the Fusion UI.
     adminUser:
+      # @schema
+      # type: [string, number]
+      # @schema
       # -- Admin username
       username: "admin"
 
+      # @schema
+      # type: [string, number]
+      # @schema
       # -- Admin password (change this in production!)
       password: "password"
 
@@ -378,6 +573,9 @@ olakeWorker:
   # -- OLake Worker image configuration
   image:
     repository: olakego/ui-worker
+    # @schema
+    # type: [string, number]
+    # @schema
     tag: latest
     pullPolicy: Always
 
@@ -426,6 +624,19 @@ olakeWorker:
   #     FEATURE_FLAG: "true"
   env: {}
 
+  # @schema
+  # description: "Extra volumes added to the OLake Worker pod. Standard Kubernetes volume specs; names must not reuse the built-in shared-storage volume."
+  # type: "array"
+  # items:
+  #   type: "object"
+  #   required: ["name"]
+  #   properties:
+  #     name:
+  #       type: "string"
+  #       minLength: 1
+  #       not:
+  #         enum: ["shared-storage"]
+  # @schema
   # -- Extra volumes added to the OLake Worker pod. Standard Kubernetes volume specs.
   # Referenced ConfigMaps/Secrets must exist in the release namespace, or the pod
   # stays in ContainerCreating. These do not reach connector job pods; use
@@ -437,6 +648,19 @@ olakeWorker:
   #         secretName: olake-gcp-key
   extraVolumes: []
 
+  # @schema
+  # description: "Mounts applied to the OLake Worker container. Each name must match an extraVolumes entry or shared-storage."
+  # type: "array"
+  # items:
+  #   type: "object"
+  #   required: ["name", "mountPath"]
+  #   properties:
+  #     name: {"type": "string", "minLength": 1}
+  #     mountPath:
+  #       type: "string"
+  #       pattern: "^/"
+  #       not: {"pattern": "^/+$"}
+  # @schema
   # -- Mounts applied to the OLake Worker container. Each name must match an entry in
   # extraVolumes or the built-in shared-storage volume.
   # Example:
@@ -468,10 +692,16 @@ olakeWorker:
 #   - In-cluster MinIO: minio.enabled: true (default). Dev and quick starts only.
 #   - External S3:      minio.enabled: false, then configure `external` below.
 s3LogFileStorage:
+  # @schema
+  # type: [string, number]
+  # @schema
   # -- Settings shared by MinIO and external S3
   bucket: "olake"
   # -- Required by OLake. MinIO accepts any value; for AWS S3 use the bucket's region.
   region: "us-east-1"
+  # @schema
+  # type: [string, number]
+  # @schema
   # -- Optional key prefix inside the bucket
   prefix: ""
 
@@ -481,15 +711,27 @@ s3LogFileStorage:
   minio:
     enabled: true
     auth:
+      # @schema
+      # type: [string, number]
+      # @schema
       # -- MinIO root credentials, also used by OLake as OLAKE_S3_* keys.
       # Override rootPassword for any non-local environment.
       rootUser: "olake"
+      # @schema
+      # type: [string, number]
+      # @schema
       rootPassword: "password"
     persistence:
+      # @schema
+      # type: [string, number]
+      # @schema
       # -- Backing volume size (uses global.storageClass when set)
       size: 20Gi
     image:
       repository: olakego/minio
+      # @schema
+      # type: [string, number]
+      # @schema
       tag: RELEASE.2025-04-03T14-56-28Z
       pullPolicy: IfNotPresent
 
@@ -578,6 +820,9 @@ nfsServer:
     # Examples: "efs-sc", "azurefile", "filestore-csi", "longhorn", "rook-cephfs"
     storageClass: ""
 
+    # @schema
+    # type: [string, number]
+    # @schema
     # -- Size for the dynamically created external PVC
     size: "20Gi"
 
@@ -601,6 +846,9 @@ nfsServer:
 
   # -- Persistence configuration for NFS server backing storage
   persistence:
+    # @schema
+    # type: [string, number]
+    # @schema
     # -- Size of backing storage for NFS server
     size: 20Gi
 
@@ -646,10 +894,25 @@ temporal:
     # -- Explicit Temporal properties (used if existingSecret is not set)
     properties:
       TEMPORAL_ADDRESS: ""
+      # @schema
+      # type: [string, number]
+      # @schema
       TEMPORAL_API_KEY: ""
+      # @schema
+      # type: [string, boolean]
+      # @schema
       TEMPORAL_ENABLE_TLS: "true"
+      # @schema
+      # type: [string, boolean]
+      # @schema
       TEMPORAL_EXTERNAL: "true"
+      # @schema
+      # type: [string, number]
+      # @schema
       TEMPORAL_NAMESPACE: ""
+      # @schema
+      # type: [string, number]
+      # @schema
       TEMPORAL_TASK_QUEUE: ""
 
     # -- Map the keys from existing secret to the required fields
@@ -666,6 +929,9 @@ temporal:
     # -- Temporal server image configuration
     image:
       repository: temporalio/server
+      # @schema
+      # type: [string, number]
+      # @schema
       tag: "1.32.0"
       pullPolicy: Always
 
@@ -713,6 +979,9 @@ temporal:
   adminTools:
     image:
       repository: temporalio/admin-tools
+      # @schema
+      # type: [string, number]
+      # @schema
       tag: "1.32.0"
       pullPolicy: Always
 
@@ -746,11 +1015,29 @@ postgresql:
     # -- Explicit PostgreSQL properties (used if existingSecret is not set)
     properties:
       host: ""
+      # @schema
+      # type: [integer, string]
+      # @schema
       port: 5432
+      # @schema
+      # type: [string, number]
+      # @schema
       username: ""
+      # @schema
+      # type: [string, number]
+      # @schema
       password: ""
+      # @schema
+      # type: [string, number]
+      # @schema
       olake_database: ""
+      # @schema
+      # type: [string, number]
+      # @schema
       temporal_database: ""
+      # @schema
+      # type: [string, number]
+      # @schema
       fusion_database: ""
       ssl_mode: "disable"
 
@@ -768,6 +1055,9 @@ postgresql:
   # -- PostgreSQL image configuration
   image:
     repository: library/postgres
+    # @schema
+    # type: [string, number]
+    # @schema
     tag: "14-alpine"
     pullPolicy: Always
 
@@ -819,6 +1109,9 @@ postgresql:
 
   # -- PostgreSQL persistence configuration
   persistence:
+    # @schema
+    # type: [string, number]
+    # @schema
     # -- Size of persistent volume for PostgreSQL data
     size: 8Gi
 
@@ -832,6 +1125,9 @@ elasticsearch:
   # -- Elasticsearch image configuration
   image:
     repository: elasticsearch
+    # @schema
+    # type: [string, number]
+    # @schema
     tag: "7.17.10"
     pullPolicy: Always
 
@@ -870,6 +1166,9 @@ elasticsearch:
 
   # -- Elasticsearch persistence configuration
   persistence:
+    # @schema
+    # type: [string, number]
+    # @schema
     # -- Size of persistent volume for Elasticsearch data
     size: 8Gi
 
@@ -894,6 +1193,9 @@ fusion:
   # --- Fusion (Amoro) container image
   image:
     repository: olakego/fusion
+    # @schema
+    # type: [string, number]
+    # @schema
     tag: latest
     pullPolicy: Always
 
@@ -938,6 +1240,9 @@ fusion:
 
   # --- Amoro config shade properties
   shade:
+    # @schema
+    # type: [string, number]
+    # @schema
     identifier: "default"
     sensitiveKeywords: "admin-password;database.password"
 
@@ -951,6 +1256,9 @@ fusion:
     resources: {}
 
     spark:
+      # @schema
+      # type: [integer, string]
+      # @schema
       # Desired Spark optimizer parallelism.
       desiredParallelism: 3
       # Location of the optimizer job JAR inside the Spark image.
@@ -958,6 +1266,9 @@ fusion:
       # Spark optimizer image repository and tag.
       image:
         repository: olakego/fusion-spark
+        # @schema
+        # type: [string, number]
+        # @schema
         tag: latest
         pullPolicy: Always
 
@@ -971,11 +1282,29 @@ fusion:
       #   extraConfig:
       #     spark.sql.shuffle.partitions: "200"
       extraConfig:
+        # @schema
+        # type: [string, number, boolean]
+        # @schema
         spark.dynamicAllocation.enabled: "true"
+        # @schema
+        # type: [string, number, boolean]
+        # @schema
         spark.shuffle.service.enabled: "false"
+        # @schema
+        # type: [string, number, boolean]
+        # @schema
         spark.dynamicAllocation.shuffleTracking.enabled: "true"
+        # @schema
+        # type: [string, number, boolean]
+        # @schema
         spark.driver.memory: "1g"
+        # @schema
+        # type: [string, number, boolean]
+        # @schema
         spark.executor.memory: "4g"
+        # @schema
+        # type: [string, number, boolean]
+        # @schema
         spark.executor.cores: "1"
       # fusion.optimizer.spark.properties is no longer used. Set environment variables in
       # fusion.env, and Spark settings in extraConfig above.

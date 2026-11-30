@@ -7,7 +7,9 @@ on:
       - 'helm/olake/Chart.yaml'
       - 'helm/olake/OLAKE_README.md.gotmpl'
       - 'helm/olake/OLAKE_README.md'
+      - 'helm/olake/values.schema.json'
       - 'scripts/helm-docs.sh'
+      - 'scripts/helm-schema.sh'
       - 'Makefile'
       - '.github/workflows/helm-docs.yml'
 
@@ -23,3 +25,6 @@ jobs:
 
       - name: Check documentation status
         run: make docs-check
+
+      - name: Check schema status
+        run: make schema-check

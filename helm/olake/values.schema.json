@@ -1,263 +1,1789 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "OLake Helm Chart Values Schema",
-  "type": "object",
-  "properties": {
-    "global": {
-      "type": "object",
+  "definitions": {
+    "indexStorage": {
+      "additionalProperties": false,
       "properties": {
-        "extraJobVolumes": {
-          "type": "array",
-          "description": "Extra volumes added to connector job pods. Standard Kubernetes volume specs; each needs a unique name that is not job-storage or index-storage.",
+        "accessModes": {
+          "description": "Access modes for the index PVC.",
           "items": {
-            "type": "object",
-            "required": ["name"],
-            "properties": {
-              "name": { "type": "string", "minLength": 1, "not": { "enum": ["job-storage", "index-storage"] } }
-            }
-          }
+            "enum": [
+              "ReadWriteOnce",
+              "ReadWriteOncePod",
+              "ReadWriteMany",
+              "ReadOnlyMany"
+            ],
+            "type": "string"
+          },
+          "type": "array"
         },
-        "extraJobVolumeMounts": {
-          "type": "array",
-          "description": "Mounts for global.extraJobVolumes. Each name must match an extraJobVolumes entry; mountPath must be unique, not '/', and not inside /mnt/config.",
-          "items": {
-            "type": "object",
-            "required": ["name", "mountPath"],
-            "properties": {
-              "name": { "type": "string", "minLength": 1 },
-              "mountPath": { "type": "string", "pattern": "^/", "not": { "pattern": "^/+$|^/+mnt/+config(/|$)" } }
-            }
-          }
+        "annotations": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Annotations applied to the index PVC, for backup tooling and similar. Merged per key with the \"default\" entry rather than replacing it.",
+          "required": [],
+          "type": "object"
         },
-        "jobMapping": {
-          "type": "object",
-          "description": "[Deprecated] Mapping of JobIDs to node selectors for pod scheduling",
-          "patternProperties": {
-            "^[0-9]+$": {
-              "type": "object",
-              "description": "Node selector configuration for a specific JobID. Each property represents a Kubernetes node label (key-value pair).",
-              "additionalProperties": {
-                "type": "string",
-                "pattern": "^[a-zA-Z0-9]([a-zA-Z0-9\\-_.]*[a-zA-Z0-9])?$",
-                "maxLength": 63,
-                "description": "The value for a node label. Must follow Kubernetes label value format (RFC 1123)."
-              },
-              "propertyNames": {
-                "pattern": "^[a-zA-Z0-9]([a-zA-Z0-9\\-_.]*[a-zA-Z0-9])?(/[a-zA-Z0-9]([a-zA-Z0-9\\-_.]*[a-zA-Z0-9])?)*$",
-                "maxLength": 253,
-                "description": "Node label key. Must follow Kubernetes label key format (RFC 1123 DNS subdomain)."
-              }
+        "cacheSizeMB": {
+          "description": "Pebble block cache size in megabytes, passed to the connector as OLAKE_INDEX_DB_CACHE_SIZE. Resident memory inside the connector pod, per stream.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "existingClaim": {
+          "description": "Name of an existing PVC to mount instead of provisioning one.",
+          "type": "string"
+        },
+        "labels": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Labels merged into the index PVC. These override the worker's app.kubernetes.io/* defaults; only olake.io/job-id is reserved. Merged per key with the \"default\" entry rather than replacing it.",
+          "required": [],
+          "type": "object"
+        },
+        "maxOpenFiles": {
+          "description": "Maximum SSTable file descriptors Pebble keeps open, passed to the connector as OLAKE_INDEX_DB_MAX_OPEN_FILES.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "mountPath": {
+          "description": "Mount path inside the connector container.",
+          "pattern": "^/.*",
+          "type": "string"
+        },
+        "size": {
+          "description": "Requested volume size, e.g. 50Gi. Grow-only; Kubernetes rejects shrinking.",
+          "pattern": "^[0-9]+(\\.[0-9]+)?(E|P|T|G|M|k|Ei|Pi|Ti|Gi|Mi|Ki)?$",
+          "type": "string"
+        },
+        "storageClass": {
+          "description": "StorageClass for the index PVC. Empty falls back to global.storageClass, then the cluster default. Must be block storage.",
+          "type": "string"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "resourceList": {
+      "additionalProperties": false,
+      "properties": {
+        "cpu": {
+          "$ref": "#/definitions/resourceQuantity",
+          "required": []
+        },
+        "memory": {
+          "$ref": "#/definitions/resourceQuantity",
+          "required": []
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "resourceQuantity": {
+      "description": "Kubernetes quantity, e.g. 500m, 2, 512Mi, 4Gi.",
+      "minimum": 0,
+      "pattern": "^[0-9]+(\\.[0-9]+)?(m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$",
+      "required": [],
+      "type": [
+        "string",
+        "number"
+      ]
+    },
+    "resourceRequirements": {
+      "additionalProperties": false,
+      "description": "CPU/memory requests and limits for job pods using this profile. Replaces the fallback profile's resources as a whole.",
+      "properties": {
+        "limits": {
+          "$ref": "#/definitions/resourceList",
+          "required": []
+        },
+        "requests": {
+          "$ref": "#/definitions/resourceList",
+          "required": []
+        }
+      },
+      "required": [],
+      "type": "object"
+    }
+  },
+  "properties": {
+    "elasticsearch": {
+      "description": "Elasticsearch is used by Temporal for advanced visibility features",
+      "properties": {
+        "affinity": {
+          "description": "Affinity settings for pod assignment",
+          "required": [],
+          "type": "object"
+        },
+        "enabled": {
+          "description": "Enable Elasticsearch deployment when using it as visibility store for Temporal\nShifting default visibility store to postgresql from Jan 30th, 2026 onwards.",
+          "type": "boolean"
+        },
+        "image": {
+          "description": "Elasticsearch image configuration",
+          "properties": {
+            "pullPolicy": {
+              "type": "string"
+            },
+            "repository": {
+              "type": "string"
+            },
+            "tag": {
+              "required": [],
+              "type": [
+                "string",
+                "number"
+              ]
             }
           },
+          "required": [],
+          "type": "object"
+        },
+        "nodeSelector": {
+          "description": "Pod scheduling constraints",
+          "required": [],
+          "type": "object"
+        },
+        "persistence": {
+          "description": "Elasticsearch persistence configuration",
+          "properties": {
+            "size": {
+              "description": "Size of persistent volume for Elasticsearch data",
+              "required": [],
+              "type": [
+                "string",
+                "number"
+              ]
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "podAnnotations": {
+          "description": "Additional pod annotations",
+          "required": [],
+          "type": "object"
+        },
+        "podLabels": {
+          "description": "Additional pod labels",
+          "required": [],
+          "type": "object"
+        },
+        "resources": {
+          "description": "Elasticsearch resource requirements (optional overrides)\nDefaults: requests: memory=1Gi, cpu=500m (no limits by default)\nExample customizations:\n  resources:\n    requests:\n      memory: \"2Gi\"\n      cpu: \"1000m\"\n    limits:\n      memory: \"4Gi\"\n      cpu: \"2000m\"",
+          "required": [],
+          "type": "object"
+        },
+        "securityContext": {
+          "description": "Elasticsearch security context",
+          "properties": {
+            "fsGroup": {
+              "type": "integer"
+            },
+            "runAsGroup": {
+              "type": "integer"
+            },
+            "runAsUser": {
+              "type": "integer"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "tolerations": {
+          "description": "Tolerations for pod assignment",
+          "items": {
+            "required": []
+          },
+          "type": "array"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "fullnameOverride": {
+      "description": "Provide a name to substitute for the full names of resources",
+      "type": "string"
+    },
+    "fusion": {
+      "description": "Fusion configuration for Iceberg compaction and optimizer",
+      "properties": {
+        "affinity": {
+          "required": [],
+          "type": "object"
+        },
+        "enabled": {
+          "description": "Enable Fusion (Amoro) components.\nSet to false to disable all Fusion resources.\nFusion follows global.logFileStorageMode: in s3 mode it uploads each run's logs to s3LogFileStorage.\nNOTE: NFS mode is deprecated and will be removed end of 2026.",
+          "type": "boolean"
+        },
+        "env": {
+          "description": "Environment variables for OLake Fusion\nAdd custom environment variables here\nExample:\n  env:\n    CUSTOM_VAR: \"value\"\n    FEATURE_FLAG: \"true\"",
+          "required": [],
+          "type": "object"
+        },
+        "image": {
+          "description": "- Fusion (Amoro) container image",
+          "properties": {
+            "pullPolicy": {
+              "type": "string"
+            },
+            "repository": {
+              "type": "string"
+            },
+            "tag": {
+              "required": [],
+              "type": [
+                "string",
+                "number"
+              ]
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "nodeSelector": {
+          "description": "- Pod scheduling constraints for the Fusion pod",
+          "required": [],
+          "type": "object"
+        },
+        "optimizer": {
+          "description": "- Optimizer configuration (Spark-on-Kubernetes)",
+          "properties": {
+            "affinity": {
+              "required": [],
+              "type": "object"
+            },
+            "nodeSelector": {
+              "required": [],
+              "type": "object"
+            },
+            "resources": {
+              "description": "Resources of the optimizer pod, which is the Spark driver. Must leave room for\nspark.driver.memory plus JVM overhead.",
+              "required": [],
+              "type": "object"
+            },
+            "spark": {
+              "properties": {
+                "desiredParallelism": {
+                  "description": "Desired Spark optimizer parallelism.",
+                  "required": [],
+                  "type": [
+                    "integer",
+                    "string"
+                  ]
+                },
+                "executor": {
+                  "properties": {
+                    "affinity": {
+                      "required": [],
+                      "type": "object"
+                    },
+                    "nodeSelector": {
+                      "required": [],
+                      "type": "object"
+                    },
+                    "tolerations": {
+                      "items": {
+                        "required": []
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [],
+                  "type": "object"
+                },
+                "extraConfig": {
+                  "description": "Extra Spark config entries (map of key-\u003evalue).\nExample:\n  extraConfig:\n    spark.sql.shuffle.partitions: \"200\"",
+                  "properties": {
+                    "spark.driver.memory": {
+                      "required": [],
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "spark.dynamicAllocation.enabled": {
+                      "required": [],
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "spark.dynamicAllocation.shuffleTracking.enabled": {
+                      "required": [],
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "spark.executor.cores": {
+                      "required": [],
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "spark.executor.memory": {
+                      "required": [],
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "spark.shuffle.service.enabled": {
+                      "required": [],
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  },
+                  "required": [],
+                  "type": "object"
+                },
+                "image": {
+                  "description": "Spark optimizer image repository and tag.",
+                  "properties": {
+                    "pullPolicy": {
+                      "type": "string"
+                    },
+                    "repository": {
+                      "type": "string"
+                    },
+                    "tag": {
+                      "required": [],
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    }
+                  },
+                  "required": [],
+                  "type": "object"
+                },
+                "jobUri": {
+                  "description": "Location of the optimizer job JAR inside the Spark image.",
+                  "type": "string"
+                }
+              },
+              "required": [],
+              "type": "object"
+            },
+            "tolerations": {
+              "items": {
+                "required": []
+              },
+              "type": "array"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "podAnnotations": {
+          "description": "Additional pod annotations",
+          "required": [],
+          "type": "object"
+        },
+        "podLabels": {
+          "description": "Additional pod labels",
+          "required": [],
+          "type": "object"
+        },
+        "resources": {
+          "description": "- Fusion pod resource requirements (optional overrides)\nExample:\n  resources:\n    requests:\n      cpu: \"500m\"\n      memory: \"1Gi\"\n    limits:\n      cpu: \"1\"\n      memory: \"2Gi\"",
+          "required": [],
+          "type": "object"
+        },
+        "securityContext": {
+          "description": "- Fusion pod security context\nExample customizations for Fusion (Amoro):\nsecurityContext:\n  runAsNonRoot: false\n  runAsUser: 1000\n  runAsGroup: 1000\n  fsGroup: 1000",
+          "required": [],
+          "type": "object"
+        },
+        "serviceAccount": {
+          "description": "Service Account configuration",
+          "properties": {
+            "annotations": {
+              "description": "Service account annotations for Fusion.",
+              "required": [],
+              "type": "object"
+            },
+            "create": {
+              "description": "Create a service account for Fusion.",
+              "type": "boolean"
+            },
+            "name": {
+              "description": "Service account name for Fusion.\nIf not set and `create` is true, a name is generated using the fullname template.",
+              "type": "string"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "shade": {
+          "description": "- Amoro config shade properties",
+          "properties": {
+            "identifier": {
+              "required": [],
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "sensitiveKeywords": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "tolerations": {
+          "items": {
+            "required": []
+          },
+          "type": "array"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "gitops": {
+      "description": "GitOps — embedded ConfigMap/Secret reconciler in olake-ui\nRequires olake-ui image with GitOps support (see docs/gitops.md).",
+      "properties": {
+        "enabled": {
+          "description": "Enable the embedded GitOps reconciler in olake-ui (sets OLAKE_GITOPS_MODE=kubernetes)",
+          "type": "boolean"
+        },
+        "rbac": {
+          "properties": {
+            "create": {
+              "description": "Create namespace Role/RoleBinding for labelled ConfigMaps, Secrets, and Events",
+              "type": "boolean"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "serviceAccount": {
+          "properties": {
+            "annotations": {
+              "required": [],
+              "type": "object"
+            },
+            "create": {
+              "description": "Create a dedicated olake-ui ServiceAccount when global.jobServiceAccount.create is false",
+              "type": "boolean"
+            },
+            "name": {
+              "description": "ServiceAccount name. With create true it names the created one (default \u003cfullname\u003e-ui); with create false it is an existing ServiceAccount the GitOps Role binds to",
+              "type": "string"
+            }
+          },
+          "required": [],
+          "type": "object"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "global": {
+      "description": "Global configuration that applies to all components",
+      "properties": {
+        "env": {
+          "description": "Global environment variables that apply to all OLake components\nThese variables are inherited by all services (olakeUI, olakeWorker)\nIndividual component env sections can override these values if needed\n\nOLAKE_SECRET_KEY: Used for encrypting job metadata and sensitive data\n  - Leave empty or unset to disable encryption\n  - Set to a secure random string. Example: \"LewgLVrgCZMadJverZdn\"\n  - AWS KMS Key ARN can also be used. Example: \"arn:aws:kms:us-east-1:123456789012:key/12345678-1234-1234-1234-123456789012\"\n\nRUN_MODE: Sets the deployment environment mode\n  - \"development\": Local development with debug features\n  - \"staging\": Pre-production testing environment\n  - \"production\": Production deployment with optimizations\n\nExample configuration:\n  env:\n    OLAKE_SECRET_KEY: \"your-secure-encryption-key-here\"\n    RUN_MODE: \"production\"",
+          "required": [],
+          "type": "object"
+        },
+        "extraJobVolumeMounts": {
+          "description": "Mounts for global.extraJobVolumes. Each name must match an extraJobVolumes entry; mountPath must be unique, not '/', and not inside /mnt/config.",
+          "items": {
+            "properties": {
+              "mountPath": {
+                "not": {
+                  "pattern": "^/+$|^/+mnt/+config(/|$)",
+                  "required": []
+                },
+                "pattern": "^/",
+                "type": "string"
+              },
+              "name": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "mountPath"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "extraJobVolumes": {
+          "description": "Extra volumes added to connector job pods. Standard Kubernetes volume specs; each needs a unique name that is not job-storage or index-storage.",
+          "items": {
+            "properties": {
+              "name": {
+                "minLength": 1,
+                "not": {
+                  "enum": [
+                    "job-storage",
+                    "index-storage"
+                  ],
+                  "required": []
+                },
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "imagePullSecrets": {
+          "description": "Global image pull secrets for private container registries\nList of Kubernetes secret names containing registry credentials.\nApplied to all long-running Deployments AND to the connector job pods spawned\nby olake-workers (via the job ServiceAccount), so private connector images\n(Harbor, Nexus, Quay, etc.) can be pulled during test/discover/sync.\nTo cover connector job pods, also set `global.jobServiceAccount.create: true`.\nNOTE: Secrets must be created separately using kubectl or other means\nExamples:\n  Create secret: kubectl create secret docker-registry my-registry-secret \\\n    --docker-server=my-registry.com --docker-username=user --docker-password=pass\n  Reference in values:\n  imagePullSecrets:\n    - name: \"my-registry-secret\"\n    - name: \"docker-hub-secret\"",
+          "items": {
+            "required": []
+          },
+          "type": "array"
+        },
+        "jobMapping": {
           "additionalProperties": false,
+          "description": "[Deprecated] Mapping of JobIDs to node selectors for pod scheduling",
           "examples": [
             {
               "123": {
-                "node-type": "gpu",
-                "instance-size": "large"
+                "instance-size": "large",
+                "node-type": "gpu"
               },
               "456": {
                 "node-type": "memory-optimized"
               }
             }
-          ]
+          ],
+          "patternProperties": {
+            "^[0-9]+$": {
+              "additionalProperties": {
+                "description": "The value for a node label. Must follow Kubernetes label value format (RFC 1123).",
+                "maxLength": 63,
+                "pattern": "^[a-zA-Z0-9]([a-zA-Z0-9\\-_.]*[a-zA-Z0-9])?$",
+                "type": "string"
+              },
+              "description": "Node selector configuration for a specific JobID. Each property represents a Kubernetes node label (key-value pair).",
+              "propertyNames": {
+                "description": "Node label key. Must follow Kubernetes label key format (RFC 1123 DNS subdomain).",
+                "maxLength": 253,
+                "pattern": "^[a-zA-Z0-9]([a-zA-Z0-9\\-_.]*[a-zA-Z0-9])?(/[a-zA-Z0-9]([a-zA-Z0-9\\-_.]*[a-zA-Z0-9])?)*$",
+                "required": []
+              },
+              "required": [],
+              "type": "object"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "jobPodLabels": {
+          "description": "Extra labels for activity pods; internal labels win.\nAzure Workload Identity needs: azure.workload.identity/use: \"true\"",
+          "required": [],
+          "type": "object"
         },
         "jobProfiles": {
-          "type": "object",
+          "additionalProperties": false,
           "description": "Advanced scheduling profiles for specific JobIDs. Allows defining nodeSelector, tolerations, and affinity.",
           "patternProperties": {
             "^[0-9]+$": {
-              "type": "object",
+              "additionalProperties": false,
               "properties": {
+                "affinity": {
+                  "additionalProperties": true,
+                  "description": "Kubernetes affinity/anti-affinity rules.",
+                  "required": [],
+                  "type": "object"
+                },
                 "nodeSelector": {
-                  "type": "object",
-                  "description": "Node labels for pod assignment.",
                   "additionalProperties": {
                     "type": "string"
-                  }
+                  },
+                  "description": "Node labels for pod assignment.",
+                  "required": [],
+                  "type": "object"
+                },
+                "resources": {
+                  "$ref": "#/definitions/resourceRequirements",
+                  "required": []
                 },
                 "tolerations": {
-                  "type": "array",
                   "description": "List of tolerations.",
                   "items": {
-                    "type": "object",
                     "properties": {
-                      "key": { "type": "string" },
-                      "operator": {
-                        "type": "string",
-                        "enum": ["Exists", "Equal"]
-                      },
-                      "value": { "type": "string" },
                       "effect": {
-                        "type": "string",
-                        "enum": ["NoSchedule", "PreferNoSchedule", "NoExecute"]
+                        "enum": [
+                          "NoSchedule",
+                          "PreferNoSchedule",
+                          "NoExecute"
+                        ],
+                        "type": "string"
                       },
-                      "tolerationSeconds": { "type": "integer" }
-                    }
-                  }
-                },
-                "affinity": {
-                  "type": "object",
-                  "description": "Kubernetes affinity/anti-affinity rules.",
-                  "additionalProperties": true
-                },
-                "resources": { "$ref": "#/definitions/resourceRequirements" }
+                      "key": {
+                        "type": "string"
+                      },
+                      "operator": {
+                        "enum": [
+                          "Exists",
+                          "Equal"
+                        ],
+                        "type": "string"
+                      },
+                      "tolerationSeconds": {
+                        "type": "integer"
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
               },
-              "additionalProperties": false
+              "required": [],
+              "type": "object"
             }
           },
-          "additionalProperties": false
-        }
-      }
-    },
-    "olakeUI": {
-      "type": "object",
-      "properties": {
-        "extraVolumes": {
-          "type": "array",
-          "description": "Extra volumes added to the OLake UI pod. Standard Kubernetes volume specs; names must not reuse a built-in volume.",
-          "items": {
-            "type": "object",
-            "required": ["name"],
-            "properties": {
-              "name": { "type": "string", "minLength": 1, "not": { "enum": ["olake-config", "shared-storage", "registry-creds"] } }
-            }
-          }
+          "required": [],
+          "type": "object"
         },
-        "extraVolumeMounts": {
-          "type": "array",
-          "description": "Mounts applied to the OLake UI container. Each name must match an extraVolumes entry or a built-in volume.",
-          "items": {
-            "type": "object",
-            "required": ["name", "mountPath"],
-            "properties": {
-              "name": { "type": "string", "minLength": 1 },
-              "mountPath": { "type": "string", "pattern": "^/", "not": { "pattern": "^/+$" } }
+        "jobServiceAccount": {
+          "description": "Service account configuration for job pods created by olake-workers\nUsed for cloud provider IAM integration (AWS IRSA, GCP Workload Identity, Azure Workload Identity)",
+          "properties": {
+            "annotations": {
+              "description": "Used for cloud provider IAM role association\nExamples:\n  AWS IRSA: eks.amazonaws.com/role-arn: \"arn:aws:iam::123456789012:role/olake-job-role\"\n  GCP Workload Identity: iam.gke.io/gcp-service-account: \"olake-job\n  Azure Workload Identity: azure.workload.identity/client-id: \"12345678-1234-1234-1234-123456789012\"\nPermissions for AWS Glue catalog: https://olake.io/docs/writers/iceberg/catalog/glue#required-iam-permissions",
+              "required": [],
+              "type": "object"
+            },
+            "create": {
+              "type": "boolean"
+            },
+            "name": {
+              "type": "string"
             }
-          }
-        }
-      }
-    },
-    "olakeWorker": {
-      "type": "object",
-      "properties": {
-        "extraVolumes": {
-          "type": "array",
-          "description": "Extra volumes added to the OLake Worker pod. Standard Kubernetes volume specs; names must not reuse the built-in shared-storage volume.",
-          "items": {
-            "type": "object",
-            "required": ["name"],
-            "properties": {
-              "name": { "type": "string", "minLength": 1, "not": { "enum": ["shared-storage"] } }
-            }
-          }
-        },
-        "extraVolumeMounts": {
-          "type": "array",
-          "description": "Mounts applied to the OLake Worker container. Each name must match an extraVolumes entry or shared-storage.",
-          "items": {
-            "type": "object",
-            "required": ["name", "mountPath"],
-            "properties": {
-              "name": { "type": "string", "minLength": 1 },
-              "mountPath": { "type": "string", "pattern": "^/", "not": { "pattern": "^/+$" } }
-            }
-          }
-        }
-      }
-    },
-    "jobIndexes": {
-      "type": "object",
-      "description": "Per-job index volume settings. \"default\" holds the settings every job starts from; entries under \"jobs\" are deep-merged over it field by field. A job only gets a volume when its index_required advanced setting is true.",
-      "properties": {
-        "default": { "$ref": "#/definitions/indexStorage" },
-        "jobs": {
-          "type": "object",
-          "description": "Per-JobID overrides, deep-merged over \"default\" field by field.",
-          "patternProperties": {
-            "^[0-9]+$": { "$ref": "#/definitions/indexStorage" }
           },
-          "additionalProperties": false
-        }
-      },
-      "additionalProperties": false
-    }
-  },
-  "definitions": {
-    "resourceQuantity": {
-      "type": ["string", "number"],
-      "pattern": "^[0-9]+(\\.[0-9]+)?(m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$",
-      "minimum": 0,
-      "description": "Kubernetes quantity, e.g. 500m, 2, 512Mi, 4Gi."
-    },
-    "resourceList": {
-      "type": "object",
-      "properties": {
-        "cpu": { "$ref": "#/definitions/resourceQuantity" },
-        "memory": { "$ref": "#/definitions/resourceQuantity" }
-      },
-      "additionalProperties": false
-    },
-    "resourceRequirements": {
-      "type": "object",
-      "description": "CPU/memory requests and limits for job pods using this profile. Replaces the fallback profile's resources as a whole.",
-      "properties": {
-        "requests": { "$ref": "#/definitions/resourceList" },
-        "limits": { "$ref": "#/definitions/resourceList" }
-      },
-      "additionalProperties": false
-    },
-    "indexStorage": {
-      "type": "object",
-      "properties": {
-        "size": {
-          "type": "string",
-          "pattern": "^[0-9]+(\\.[0-9]+)?(E|P|T|G|M|k|Ei|Pi|Ti|Gi|Mi|Ki)?$",
-          "description": "Requested volume size, e.g. 50Gi. Grow-only; Kubernetes rejects shrinking."
+          "required": [],
+          "type": "object"
+        },
+        "logFileStorageMode": {
+          "description": "Local storage mode for job config and log files\n  - \"s3\": S3-compatible storage (configure s3LogFileStorage below)\n  - \"nfs\": NFS shared volume (DEPRECATED — currently default, will be removed end of 2026; switch to \"s3\")",
+          "type": "string"
+        },
+        "podAnnotations": {
+          "description": "Global pod annotations applied to all Deployment pods and to activity pods\n(connector Job pods spawned by olake-workers) and Fusion Spark pods.\nUseful for service mesh sidecar injection (Istio, Linkerd) or other admission webhooks.\nExamples:\n  podAnnotations:\n    sidecar.istio.io/inject: \"true\"\n    linkerd.io/inject: enabled",
+          "required": [],
+          "type": "object"
         },
         "storageClass": {
-          "type": "string",
-          "description": "StorageClass for the index PVC. Empty falls back to global.storageClass, then the cluster default. Must be block storage."
-        },
-        "accessModes": {
-          "type": "array",
-          "description": "Access modes for the index PVC.",
-          "items": {
-            "type": "string",
-            "enum": ["ReadWriteOnce", "ReadWriteOncePod", "ReadWriteMany", "ReadOnlyMany"]
-          }
-        },
-        "mountPath": {
-          "type": "string",
-          "pattern": "^/.*",
-          "description": "Mount path inside the connector container."
-        },
-        "cacheSizeMB": {
-          "type": "integer",
-          "minimum": 1,
-          "description": "Pebble block cache size in megabytes, passed to the connector as OLAKE_INDEX_DB_CACHE_SIZE. Resident memory inside the connector pod, per stream."
-        },
-        "maxOpenFiles": {
-          "type": "integer",
-          "minimum": 1,
-          "description": "Maximum SSTable file descriptors Pebble keeps open, passed to the connector as OLAKE_INDEX_DB_MAX_OPEN_FILES."
-        },
-        "labels": {
-          "type": "object",
-          "description": "Labels merged into the index PVC. These override the worker's app.kubernetes.io/* defaults; only olake.io/job-id is reserved. Merged per key with the \"default\" entry rather than replacing it.",
-          "additionalProperties": { "type": "string" }
-        },
-        "annotations": {
-          "type": "object",
-          "description": "Annotations applied to the index PVC, for backup tooling and similar. Merged per key with the \"default\" entry rather than replacing it.",
-          "additionalProperties": { "type": "string" }
-        },
-        "existingClaim": {
-          "type": "string",
-          "description": "Name of an existing PVC to mount instead of provisioning one."
+          "description": "Global storage class for all persistent volumes\nSet to \"\" to use default storage class\nExamples: gp2, standard, managed",
+          "type": "string"
         }
       },
-      "additionalProperties": false
+      "required": [],
+      "type": "object"
+    },
+    "jobIndexes": {
+      "additionalProperties": false,
+      "description": "Per-job index volume settings. \"default\" holds the settings every job starts from; entries under \"jobs\" are deep-merged over it field by field. A job only gets a volume when its index_required advanced setting is true.",
+      "properties": {
+        "default": {
+          "$ref": "#/definitions/indexStorage",
+          "required": []
+        },
+        "jobs": {
+          "additionalProperties": false,
+          "description": "Per-JobID overrides, deep-merged over \"default\" field by field.",
+          "patternProperties": {
+            "^[0-9]+$": {
+              "$ref": "#/definitions/indexStorage",
+              "required": []
+            }
+          },
+          "required": [],
+          "type": "object"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "nameOverride": {
+      "description": "Provide a name in place of olake for `app:` labels",
+      "type": "string"
+    },
+    "nfsServer": {
+      "description": "DEPRECATED: NFS shared storage. Currently default. Will be removed at end of 2026.\nSwitch to S3: set global.logFileStorageMode: \"s3\" and configure s3LogFileStorage.\nStill used when global.logFileStorageMode is \"nfs\".",
+      "properties": {
+        "affinity": {
+          "description": "Affinity settings for pod assignment",
+          "required": [],
+          "type": "object"
+        },
+        "enabled": {
+          "description": "Enable NFS server deployment with dynamic provisioning\nIMPORTANT: NFS components are created once and persist across helm operations.\nThey will NOT be deleted on 'helm uninstall' or modified on 'helm upgrade'.\nThis ensures data persistence but requires manual management for updates.",
+          "type": "boolean"
+        },
+        "external": {
+          "description": "External storage configuration (used when enabled: false)\nWhen disabled, you must provide an existing ReadWriteMany (RWX) supported StorageClass\n\nCLOUD PROVIDER GUIDES FOR RWX STORAGECLASS:\n\nAWS EFS: Use the Amazon EFS CSI driver with 'efs.csi.aws.com' provisioner\nSee: https://github.com/kubernetes-sigs/aws-efs-csi-driver\n\nAzure Files: Use 'azurefile' StorageClass with 'kubernetes.io/azure-file' provisioner\nSee: https://docs.microsoft.com/en-us/azure/aks/azure-files-csi\n\nGCP Filestore: Use Google Cloud Filestore CSI driver with 'filestore.csi.storage.gke.io' provisioner\nSee: https://cloud.google.com/filestore/docs/csi-driver",
+          "properties": {
+            "deletePVCOnUninstall": {
+              "description": "Delete the external PVC on helm uninstall",
+              "type": "boolean"
+            },
+            "name": {
+              "description": "Name for the external PVC\nIf not provided, defaults to \"olake-shared-storage\"\nUse this to reference an existing PVC or customize the name",
+              "type": "string"
+            },
+            "size": {
+              "description": "Size for the dynamically created external PVC",
+              "required": [],
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "storageClass": {
+              "description": "StorageClass for dynamic RWX PVC creation\nRequired when nfsServer.enabled is false\nExamples: \"efs-sc\", \"azurefile\", \"filestore-csi\", \"longhorn\", \"rook-cephfs\"",
+              "type": "string"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "nodeSelector": {
+          "description": "Pod scheduling constraints",
+          "required": [],
+          "type": "object"
+        },
+        "persistence": {
+          "description": "Persistence configuration for NFS server backing storage",
+          "properties": {
+            "size": {
+              "description": "Size of backing storage for NFS server",
+              "required": [],
+              "type": [
+                "string",
+                "number"
+              ]
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "podAnnotations": {
+          "description": "Additional pod annotations",
+          "required": [],
+          "type": "object"
+        },
+        "podLabels": {
+          "description": "Additional pod labels",
+          "required": [],
+          "type": "object"
+        },
+        "resources": {
+          "description": "NFS Server resource requirements (optional overrides)\nDefaults: requests: memory=256Mi, cpu=250m ; limits: memory=512Mi, cpu=500m\nExample customizations:\nresources:\n  requests:\n    memory: \"1Gi\"\n    cpu: \"750m\"\n  limits:\n    memory: \"2Gi\"\n    cpu: \"1500m\"",
+          "required": [],
+          "type": "object"
+        },
+        "storageClass": {
+          "description": "StorageClass configuration for dynamic provisioning",
+          "properties": {
+            "name": {
+              "description": "Name of the StorageClass created by NFS server",
+              "type": "string"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "tolerations": {
+          "description": "Tolerations for pod assignment",
+          "items": {
+            "required": []
+          },
+          "type": "array"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "olakeUI": {
+      "description": "OLake UI - Main application",
+      "properties": {
+        "affinity": {
+          "description": "Affinity settings for pod assignment",
+          "required": [],
+          "type": "object"
+        },
+        "env": {
+          "description": "Environment variables for OLake UI\nAdd custom environment variables here\nExample:\n  env:\n    CUSTOM_VAR: \"value\"\n    FEATURE_FLAG: \"true\"",
+          "required": [],
+          "type": "object"
+        },
+        "extraVolumeMounts": {
+          "description": "Mounts applied to the OLake UI container. Each name must match an extraVolumes entry or a built-in volume.",
+          "items": {
+            "properties": {
+              "mountPath": {
+                "not": {
+                  "pattern": "^/+$",
+                  "required": []
+                },
+                "pattern": "^/",
+                "type": "string"
+              },
+              "name": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "mountPath"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "extraVolumes": {
+          "description": "Extra volumes added to the OLake UI pod. Standard Kubernetes volume specs; names must not reuse a built-in volume.",
+          "items": {
+            "properties": {
+              "name": {
+                "minLength": 1,
+                "not": {
+                  "enum": [
+                    "olake-config",
+                    "shared-storage",
+                    "registry-creds"
+                  ],
+                  "required": []
+                },
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "image": {
+          "description": "OLake UI image configuration",
+          "properties": {
+            "pullPolicy": {
+              "type": "string"
+            },
+            "repository": {
+              "type": "string"
+            },
+            "tag": {
+              "required": [],
+              "type": [
+                "string",
+                "number"
+              ]
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "ingress": {
+          "description": "Ingress configuration for external access",
+          "properties": {
+            "annotations": {
+              "description": "Ingress annotations\nAdd custom annotations for your ingress controller here.\nExamples:\n  nginx.ingress.kubernetes.io/rewrite-target: /\n  kubernetes.io/ingress.class: nginx\n  kubernetes.io/tls-acme: \"true\"\n  cert-manager.io/cluster-issuer: \"letsencrypt-prod\"",
+              "required": [],
+              "type": "object"
+            },
+            "className": {
+              "description": "Ingress class name\nExamples: nginx, traefik, alb",
+              "type": "string"
+            },
+            "enabled": {
+              "description": "Enable ingress",
+              "type": "boolean"
+            },
+            "hosts": {
+              "description": "Ingress hosts configuration\nList of host definitions for ingress. Each host can have multiple paths.\nExamples:\n  hosts:\n    - host: olake.local\n      paths:\n        - path: /\n          pathType: Prefix\n    - host: olake.example.com\n      paths:\n        - path: /\n          pathType: Prefix",
+              "items": {
+                "required": []
+              },
+              "type": "array"
+            },
+            "tls": {
+              "description": "TLS configuration\nExamples:\n  tls:\n    - secretName: olake-tls\n      hosts:\n        - olake.example.com",
+              "items": {
+                "required": []
+              },
+              "type": "array"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "initUser": {
+          "description": "Initialization user configuration",
+          "properties": {
+            "adminUser": {
+              "description": "Credentials for the initial admin user.\nThese values are used only if `existingSecret` is not provided.\nWhen Fusion is enabled, the same credentials are used for the Fusion UI.",
+              "properties": {
+                "email": {
+                  "description": "Admin email address",
+                  "type": "string"
+                },
+                "password": {
+                  "description": "Admin password (change this in production!)",
+                  "required": [],
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "username": {
+                  "description": "Admin username",
+                  "required": [],
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              },
+              "required": [],
+              "type": "object"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "existingSecret": {
+              "description": "Use an existing Kubernetes secret for the admin user credentials.\nIf you provide a secret name, the job will use it instead of the direct values below.\nThe secret must contain keys for username, password, and email.\nExample:\nexistingSecret: \"my-olake-admin-secret\"",
+              "type": "string"
+            },
+            "secretKeys": {
+              "description": "Map the keys from your existing secret to the required fields.\nThis is required only if `existingSecret` is set.",
+              "properties": {
+                "email": {
+                  "type": "string"
+                },
+                "password": {
+                  "type": "string"
+                },
+                "username": {
+                  "type": "string"
+                }
+              },
+              "required": [],
+              "type": "object"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "nodeSelector": {
+          "description": "Pod scheduling constraints",
+          "required": [],
+          "type": "object"
+        },
+        "podAnnotations": {
+          "description": "Additional pod annotations",
+          "required": [],
+          "type": "object"
+        },
+        "podLabels": {
+          "description": "Additional pod labels",
+          "required": [],
+          "type": "object"
+        },
+        "replicaCount": {
+          "description": "Number of OLake UI replicas",
+          "required": [],
+          "type": [
+            "integer",
+            "string"
+          ]
+        },
+        "resources": {
+          "description": "OLake UI resource requirements (optional overrides)\nDefaults: requests: memory=512Mi, cpu=500m (no limits by default)\nExample customizations:\n  resources:\n    requests:\n      memory: \"1Gi\"\n      cpu: \"750m\"\n    limits:\n      memory: \"2Gi\"\n      cpu: \"1500m\"",
+          "required": [],
+          "type": "object"
+        },
+        "securityContext": {
+          "description": "Olake UI security context\nExample customizations:\nsecurityContext:\n  runAsNonRoot: true\n  runAsUser: 1000\n  runAsGroup: 1000\n  fsGroup: 1000",
+          "required": [],
+          "type": "object"
+        },
+        "service": {
+          "description": "OLake UI service configuration\nFor external access, change type to NodePort or LoadBalancer",
+          "properties": {
+            "annotations": {
+              "required": [],
+              "type": "object"
+            },
+            "nodePort": {
+              "required": [],
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "type": {
+              "description": "Service type (ClusterIP for internal, NodePort/LoadBalancer for external access)",
+              "type": "string"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "tolerations": {
+          "description": "Tolerations for pod assignment",
+          "items": {
+            "required": []
+          },
+          "type": "array"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "olakeWorker": {
+      "description": "OLake K8s Worker - Executes data pipeline tasks as Kubernetes pods",
+      "properties": {
+        "affinity": {
+          "description": "Affinity settings for pod assignment",
+          "required": [],
+          "type": "object"
+        },
+        "config": {
+          "description": "OLake Worker application configuration",
+          "properties": {
+            "logging": {
+              "description": "Logging configuration",
+              "properties": {
+                "format": {
+                  "type": "string"
+                },
+                "level": {
+                  "type": "string"
+                }
+              },
+              "required": [],
+              "type": "object"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "env": {
+          "description": "Environment variables for OLake Worker\nAdd custom environment variables here\nExample:\n  env:\n    CUSTOM_VAR: \"value\"\n    FEATURE_FLAG: \"true\"",
+          "required": [],
+          "type": "object"
+        },
+        "extraVolumeMounts": {
+          "description": "Mounts applied to the OLake Worker container. Each name must match an extraVolumes entry or shared-storage.",
+          "items": {
+            "properties": {
+              "mountPath": {
+                "not": {
+                  "pattern": "^/+$",
+                  "required": []
+                },
+                "pattern": "^/",
+                "type": "string"
+              },
+              "name": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "mountPath"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "extraVolumes": {
+          "description": "Extra volumes added to the OLake Worker pod. Standard Kubernetes volume specs; names must not reuse the built-in shared-storage volume.",
+          "items": {
+            "properties": {
+              "name": {
+                "minLength": 1,
+                "not": {
+                  "enum": [
+                    "shared-storage"
+                  ],
+                  "required": []
+                },
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "image": {
+          "description": "OLake Worker image configuration",
+          "properties": {
+            "pullPolicy": {
+              "type": "string"
+            },
+            "repository": {
+              "type": "string"
+            },
+            "tag": {
+              "required": [],
+              "type": [
+                "string",
+                "number"
+              ]
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "nodeSelector": {
+          "description": "Pod scheduling constraints",
+          "required": [],
+          "type": "object"
+        },
+        "podAnnotations": {
+          "description": "Additional pod annotations",
+          "required": [],
+          "type": "object"
+        },
+        "podLabels": {
+          "description": "Additional pod labels",
+          "required": [],
+          "type": "object"
+        },
+        "resources": {
+          "description": "OLake Worker resource requirements (optional overrides)\nSizes the worker controller pod only. For sync pods, use `global.jobProfiles.\u003cJobID\u003e.resources`.\nDefaults: requests: memory=256Mi, cpu=250m (no limits by default)\nExample customizations:\n  resources:\n    requests:\n      memory: \"512Mi\"\n      cpu: \"500m\"\n    limits:\n      memory: \"1Gi\"\n      cpu: \"1000m\"",
+          "required": [],
+          "type": "object"
+        },
+        "securityContext": {
+          "description": "Olake Worker security context\nExample customizations:\nsecurityContext:\n  runAsNonRoot: true\n  runAsUser: 1000\n  runAsGroup: 1000\n  fsGroup: 1000",
+          "required": [],
+          "type": "object"
+        },
+        "serviceAccount": {
+          "description": "Service Account configuration for Kubernetes API access",
+          "properties": {
+            "annotations": {
+              "description": "Service account annotations",
+              "required": [],
+              "type": "object"
+            },
+            "name": {
+              "description": "Service account name\nIf not set, a name is generated using the fullname template",
+              "type": "string"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "tolerations": {
+          "description": "Tolerations for pod assignment",
+          "items": {
+            "required": []
+          },
+          "type": "array"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "postgresql": {
+      "description": "PostgreSQL is used as the backend database for Temporal and OLake",
+      "properties": {
+        "affinity": {
+          "description": "Affinity settings for pod assignment",
+          "required": [],
+          "type": "object"
+        },
+        "auth": {
+          "description": "Authentication configuration",
+          "properties": {
+            "postgresPassword": {
+              "description": "PostgreSQL super user password",
+              "type": "string"
+            },
+            "postgresUser": {
+              "description": "PostgreSQL super user name",
+              "type": "string"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "enabled": {
+          "description": "Enable internal PostgreSQL deployment\nSet to false to use an external PostgreSQL database",
+          "type": "boolean"
+        },
+        "external": {
+          "description": "External PostgreSQL configuration (used when enabled: false)\nProvide Kubernetes secret containing database credentials",
+          "properties": {
+            "existingSecret": {
+              "description": "Name of the Kubernetes secret containing external database credentials\nThe secret must contain keys: host, port, database, username, password\nExample secret creation:\n  kubectl create secret generic my-postgres-secret \\\n    --from-literal=host=my-postgres.example.com \\\n    --from-literal=port=5432 \\\n    --from-literal=olake_database=olake \\\n    --from-literal=temporal_database=temporal \\\n    --from-literal=username=olake_user \\\n    --from-literal=password=my_secure_password \\\n    --from-literal=ssl_mode=disable",
+              "type": "string"
+            },
+            "properties": {
+              "description": "Explicit PostgreSQL properties (used if existingSecret is not set)",
+              "properties": {
+                "fusion_database": {
+                  "required": [],
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "host": {
+                  "type": "string"
+                },
+                "olake_database": {
+                  "required": [],
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "password": {
+                  "required": [],
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "port": {
+                  "required": [],
+                  "type": [
+                    "integer",
+                    "string"
+                  ]
+                },
+                "ssl_mode": {
+                  "type": "string"
+                },
+                "temporal_database": {
+                  "required": [],
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "username": {
+                  "required": [],
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              },
+              "required": [],
+              "type": "object"
+            },
+            "secretKeys": {
+              "description": "Map the keys from existing secret to the required fields",
+              "properties": {
+                "fusion_database": {
+                  "type": "string"
+                },
+                "host": {
+                  "type": "string"
+                },
+                "olake_database": {
+                  "type": "string"
+                },
+                "password": {
+                  "type": "string"
+                },
+                "port": {
+                  "type": "string"
+                },
+                "ssl_mode": {
+                  "type": "string"
+                },
+                "temporal_database": {
+                  "type": "string"
+                },
+                "username": {
+                  "type": "string"
+                }
+              },
+              "required": [],
+              "type": "object"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "image": {
+          "description": "PostgreSQL image configuration",
+          "properties": {
+            "pullPolicy": {
+              "type": "string"
+            },
+            "repository": {
+              "type": "string"
+            },
+            "tag": {
+              "required": [],
+              "type": [
+                "string",
+                "number"
+              ]
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "nodeSelector": {
+          "description": "Pod scheduling constraints",
+          "required": [],
+          "type": "object"
+        },
+        "persistence": {
+          "description": "PostgreSQL persistence configuration",
+          "properties": {
+            "size": {
+              "description": "Size of persistent volume for PostgreSQL data",
+              "required": [],
+              "type": [
+                "string",
+                "number"
+              ]
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "podAnnotations": {
+          "description": "Additional pod annotations",
+          "required": [],
+          "type": "object"
+        },
+        "podLabels": {
+          "description": "Additional pod labels",
+          "required": [],
+          "type": "object"
+        },
+        "resources": {
+          "description": "PostgreSQL resource requirements (optional overrides)\nDefaults: requests: memory=256Mi, cpu=250m (no limits by default)\nExample customizations:\n  resources:\n    requests:\n      memory: \"512Mi\"\n      cpu: \"500m\"\n    limits:\n      memory: \"1Gi\"\n      cpu: \"1000m\"",
+          "required": [],
+          "type": "object"
+        },
+        "securityContext": {
+          "description": "Run PostgreSQL container as the 'postgres' user for enhanced security\nUID 70 / GID 70 is REQUIRED for the postgres:XX-alpine image.\nAlpine Linux's postgresql APK package creates the 'postgres' system user\nwith a fixed UID/GID of 70. The entrypoint script uses 'gosu postgres'\nto drop privileges and expects data directories to be owned by this UID.",
+          "properties": {
+            "fsGroup": {
+              "type": "integer"
+            },
+            "runAsGroup": {
+              "type": "integer"
+            },
+            "runAsNonRoot": {
+              "type": "boolean"
+            },
+            "runAsUser": {
+              "type": "integer"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "tolerations": {
+          "description": "Tolerations for pod assignment",
+          "items": {
+            "required": []
+          },
+          "type": "array"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "s3LogFileStorage": {
+      "description": "S3 Log File Storage\nUsed only when global.logFileStorageMode is \"s3\"; ignored in \"nfs\" mode.\nPick one backend:\n  - In-cluster MinIO: minio.enabled: true (default). Dev and quick starts only.\n  - External S3:      minio.enabled: false, then configure `external` below.",
+      "properties": {
+        "bucket": {
+          "description": "Settings shared by MinIO and external S3",
+          "required": [],
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "external": {
+          "description": "External S3 (AWS S3, GCS S3 API, external MinIO). Used only when minio.enabled is false.\nCredentials: set either existingSecret or role.enabled.",
+          "properties": {
+            "endpoint": {
+              "description": "S3-compatible endpoint. Leave empty for AWS S3.\nSet for anything else, e.g. \"https://storage.googleapis.com\" or \"http://minio.example.com:9000\".",
+              "type": "string"
+            },
+            "existingSecret": {
+              "description": "Secret with static credentials. Not needed when role.enabled is true.\nFor GCS, use HMAC keys.\nkubectl create secret generic s3-log-file-storage-secret \\\n  --from-literal=OLAKE_S3_ACCESS_KEY_ID=\u003cyour-access-key-id\u003e \\\n  --from-literal=OLAKE_S3_SECRET_ACCESS_KEY=\u003cyour-secret-access-key\u003e",
+              "type": "string"
+            },
+            "role": {
+              "description": "IAM role auth for AWS S3 (EKS IRSA or EKS Pod Identity) instead of a secret.",
+              "properties": {
+                "annotations": {
+                  "description": "IRSA only; leave empty for EKS Pod Identity. Added to the worker, job and\nFusion service accounts.\nExample:\n  eks.amazonaws.com/role-arn: \"arn:aws:iam::123456789012:role/olake-s3-log-storage-role\"",
+                  "required": [],
+                  "type": "object"
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [],
+              "type": "object"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "minio": {
+          "description": "In-cluster MinIO. Runs as a single pod, so it is a single point of failure.\nNot recommended for production; use `external` instead.\nEndpoint and credentials secret are managed by the chart.",
+          "properties": {
+            "affinity": {
+              "description": "Affinity settings for pod assignment",
+              "required": [],
+              "type": "object"
+            },
+            "auth": {
+              "properties": {
+                "rootPassword": {
+                  "required": [],
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "rootUser": {
+                  "description": "MinIO root credentials, also used by OLake as OLAKE_S3_* keys.\nOverride rootPassword for any non-local environment.",
+                  "required": [],
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              },
+              "required": [],
+              "type": "object"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "image": {
+              "properties": {
+                "pullPolicy": {
+                  "type": "string"
+                },
+                "repository": {
+                  "type": "string"
+                },
+                "tag": {
+                  "required": [],
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              },
+              "required": [],
+              "type": "object"
+            },
+            "nodeSelector": {
+              "description": "Pod scheduling constraints",
+              "required": [],
+              "type": "object"
+            },
+            "persistence": {
+              "properties": {
+                "size": {
+                  "description": "Backing volume size (uses global.storageClass when set)",
+                  "required": [],
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              },
+              "required": [],
+              "type": "object"
+            },
+            "podAnnotations": {
+              "description": "Additional pod annotations",
+              "required": [],
+              "type": "object"
+            },
+            "podLabels": {
+              "description": "Additional pod labels",
+              "required": [],
+              "type": "object"
+            },
+            "resources": {
+              "description": "MinIO resource requirements (optional overrides)\nDefaults: requests: cpu=250m, memory=256Mi ; limits: cpu=500m, memory=512Mi",
+              "required": [],
+              "type": "object"
+            },
+            "securityContext": {
+              "description": "MinIO security context\nExample customizations:\nsecurityContext:\n  runAsNonRoot: true\n  runAsUser: 1000\n  runAsGroup: 1000\n  fsGroup: 1000",
+              "required": [],
+              "type": "object"
+            },
+            "tolerations": {
+              "description": "Tolerations for pod assignment",
+              "items": {
+                "required": []
+              },
+              "type": "array"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "prefix": {
+          "description": "Optional key prefix inside the bucket",
+          "required": [],
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "region": {
+          "description": "Required by OLake. MinIO accepts any value; for AWS S3 use the bucket's region.",
+          "type": "string"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "temporal": {
+      "description": "Temporal configuration for workflow orchestration",
+      "properties": {
+        "adminTools": {
+          "description": "temporalio/admin-tools image, used by the schema-migration and namespace-creation\ninitContainers (temporal-sql-tool / temporal CLI). Keep the tag in sync with\ntemporal.server.image.tag.",
+          "properties": {
+            "image": {
+              "properties": {
+                "pullPolicy": {
+                  "type": "string"
+                },
+                "repository": {
+                  "type": "string"
+                },
+                "tag": {
+                  "required": [],
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              },
+              "required": [],
+              "type": "object"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "enabled": {
+          "description": "Enable internal Temporal deployment\nSet to false to use an external Temporal Cloud/server",
+          "type": "boolean"
+        },
+        "external": {
+          "description": "External Temporal configuration (used when enabled: false)\nProvide Kubernetes secret containing Temporal credentials/configuration",
+          "properties": {
+            "existingSecret": {
+              "description": "Name of the Kubernetes secret containing external Temporal configuration\nThe secret must contain keys:\nTEMPORAL_ADDRESS, TEMPORAL_API_KEY, TEMPORAL_ENABLE_TLS, TEMPORAL_EXTERNAL, TEMPORAL_NAMESPACE, TEMPORAL_TASK_QUEUE\nExample secret creation:\n  kubectl create secret generic my-temporal-secret \\\n    --from-literal=TEMPORAL_ADDRESS=\u003cregion\u003e.\u003ccloud\u003e.api.temporal.io:7233 \\\n    --from-literal=TEMPORAL_API_KEY=ldjflskjdglsed.sidhfksdhf.sdlkjglksjdgljsd-sldjglksjdgljs-sd;kg;sldjg;ljsd-sdklhglksdhglskjd \\\n    --from-literal=TEMPORAL_ENABLE_TLS=true \\\n    --from-literal=TEMPORAL_EXTERNAL=true \\\n    --from-literal=TEMPORAL_NAMESPACE=\u003cnamespace\u003e \\\n    --from-literal=TEMPORAL_TASK_QUEUE=\u003cqueue_name\u003e",
+              "type": "string"
+            },
+            "properties": {
+              "description": "Explicit Temporal properties (used if existingSecret is not set)",
+              "properties": {
+                "TEMPORAL_ADDRESS": {
+                  "type": "string"
+                },
+                "TEMPORAL_API_KEY": {
+                  "required": [],
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "TEMPORAL_ENABLE_TLS": {
+                  "required": [],
+                  "type": [
+                    "string",
+                    "boolean"
+                  ]
+                },
+                "TEMPORAL_EXTERNAL": {
+                  "required": [],
+                  "type": [
+                    "string",
+                    "boolean"
+                  ]
+                },
+                "TEMPORAL_NAMESPACE": {
+                  "required": [],
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "TEMPORAL_TASK_QUEUE": {
+                  "required": [],
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              },
+              "required": [],
+              "type": "object"
+            },
+            "secretKeys": {
+              "description": "Map the keys from existing secret to the required fields",
+              "properties": {
+                "TEMPORAL_ADDRESS": {
+                  "type": "string"
+                },
+                "TEMPORAL_API_KEY": {
+                  "type": "string"
+                },
+                "TEMPORAL_ENABLE_TLS": {
+                  "type": "string"
+                },
+                "TEMPORAL_EXTERNAL": {
+                  "type": "string"
+                },
+                "TEMPORAL_NAMESPACE": {
+                  "type": "string"
+                },
+                "TEMPORAL_TASK_QUEUE": {
+                  "type": "string"
+                }
+              },
+              "required": [],
+              "type": "object"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "server": {
+          "description": "Temporal server configuration",
+          "properties": {
+            "affinity": {
+              "description": "Affinity settings for pod assignment",
+              "required": [],
+              "type": "object"
+            },
+            "image": {
+              "description": "Temporal server image configuration",
+              "properties": {
+                "pullPolicy": {
+                  "type": "string"
+                },
+                "repository": {
+                  "type": "string"
+                },
+                "tag": {
+                  "required": [],
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              },
+              "required": [],
+              "type": "object"
+            },
+            "nodeSelector": {
+              "description": "Pod scheduling constraints",
+              "required": [],
+              "type": "object"
+            },
+            "podAnnotations": {
+              "description": "Additional pod annotations",
+              "required": [],
+              "type": "object"
+            },
+            "podLabels": {
+              "description": "Additional pod labels",
+              "required": [],
+              "type": "object"
+            },
+            "resources": {
+              "description": "Temporal server resource requirements (optional overrides)\nDefaults: requests: memory=512Mi, cpu=500m (no limits by default)\nExample customizations:\n  resources:\n    requests:\n      memory: \"1Gi\"\n      cpu: \"750m\"\n    limits:\n      memory: \"2Gi\"\n      cpu: \"1500m\"",
+              "required": [],
+              "type": "object"
+            },
+            "securityContext": {
+              "description": "Temporal server security context\nExample customizations:\nsecurityContext:\n  runAsNonRoot: true\n  runAsUser: 1000\n  runAsGroup: 1000",
+              "required": [],
+              "type": "object"
+            },
+            "strategy": {
+              "description": "Deployment upgrade strategy. Empty uses the Kubernetes default (RollingUpdate)",
+              "required": [],
+              "type": "object"
+            },
+            "tolerations": {
+              "description": "Tolerations for pod assignment",
+              "items": {
+                "required": []
+              },
+              "type": "array"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "ui": {
+          "description": "Temporal Web UI configuration (disabled by default)",
+          "properties": {
+            "enabled": {
+              "description": "Enable Temporal Web UI",
+              "type": "boolean"
+            }
+          },
+          "required": [],
+          "type": "object"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "useStandardResources": {
+      "description": "Deploy resources (RBAC, ServiceAccount, Secret) as standard resources instead of hooks.\nDefaults to true for robust resource management and ArgoCD compatibility.\nWARNING: If upgrading from an older version, either:\n1. Set this to 'false' to maintain legacy hook behavior.\n2. Or manually remove 'helm.sh/hook' annotations from existing resources before upgrading to allow Helm to adopt them.",
+      "type": "boolean"
     }
-  }
+  },
+  "required": [],
+  "title": "OLake Helm Chart Values Schema",
+  "type": "object"
 }

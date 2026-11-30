@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'helm/**'
+      - 'scripts/schema-test.sh'
       - 'Makefile'
       - '.github/workflows/helm-lint.yml'
 
@@ -24,6 +25,9 @@ jobs:
 
       - name: Lint chart
         run: make lint
+
+      - name: Test values schema
+        run: make schema-test
 
   unit-test-chart:
     runs-on: ubuntu-latest

@@ -26,7 +26,7 @@ Please delete options that are not relevant. -->
 <!-- See CONTRIBUTING.md for details. -->
 
 - [ ] PR title follows Conventional Commits (`feat:`, `fix:`, `chore:`, `docs:`, ...)
-- [ ] If `values.yaml` changed: ran `make lint` and `make docs`, and committed `OLAKE_README.md`
+- [ ] If `values.yaml` changed: ran `make lint`, `make docs`, `make schema` and `make schema-test`, and committed `OLAKE_README.md` and `values.schema.json`
 
 # Screenshots or Recordings
 <!-- Attach related screenshots or recordings here -->
