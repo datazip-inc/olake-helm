@@ -36,6 +36,7 @@ type TelemetryPayload struct {
 	SourceVersion      string `json:"source_version,omitempty"`
 	DestinationName    string `json:"destination_name,omitempty"`
 	DestinationVersion string `json:"destination_version,omitempty"`
+	OlakeUIVersion     string `json:"olake_ui_version,omitempty"`
 }
 
 // BuildPayload assembles the full sync telemetry payload.
@@ -55,6 +56,7 @@ func BuildPayload(ctx context.Context, req *types.ExecutionRequest, job types.Jo
 		SourceVersion:      job.Version,
 		DestinationName:    job.DestinationName,
 		DestinationVersion: job.DestinationVersion,
+		OlakeUIVersion:     fetchUIVersion(ctx),
 	}
 }
 
@@ -62,12 +64,13 @@ func BuildPayload(ctx context.Context, req *types.ExecutionRequest, job types.Jo
 // (discover/check/spec), or as a fallback when job data can't be fetched.
 func BasePayload(ctx context.Context, req *types.ExecutionRequest) TelemetryPayload {
 	return TelemetryPayload{
-		WorkflowID:    req.WorkflowID,
-		SchemaVersion: schemaVersion,
-		Service:       serviceUI,
-		DistinctID:    utils.GetTelemetryUserID(ctx),
-		JobID:         req.JobID,
-		Environment:   utils.GetExecutorEnvironment(),
+		WorkflowID:     req.WorkflowID,
+		SchemaVersion:  schemaVersion,
+		Service:        serviceUI,
+		DistinctID:     utils.GetTelemetryUserID(ctx),
+		JobID:          req.JobID,
+		Environment:    utils.GetExecutorEnvironment(),
+		OlakeUIVersion: fetchUIVersion(ctx),
 	}
 }
 
