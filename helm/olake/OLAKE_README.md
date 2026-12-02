@@ -233,7 +233,7 @@ Settings for optional components including Fusion (Apache Amoro for Iceberg comp
 | `elasticsearch.securityContext` | `object` | `{"fsGroup":1000,"runAsGroup":1000,"runAsUser":1000}` | Elasticsearch security context |
 | `elasticsearch.tolerations` | `list` | `[]` | Tolerations for pod assignment |
 | `fusion.affinity` | `object` | `{}` |  |
-| `fusion.enabled` | `bool` | `false` | Enable Fusion (Amoro) components. Set to false to disable all Fusion resources. Fusion follows global.logFileStorageMode: in s3 mode it uploads each run's logs to s3LogFileStorage. NOTE: NFS mode is deprecated and will be removed end of 2026. |
+| `fusion.enabled` | `bool` | `nil` | Enable Fusion (Amoro) components: true or false. When left unset (null), Fusion is installed on new installs, while `helm upgrade` of a release that has no Fusion yet keeps it without Fusion. `helm template` and Argo CD cannot look at the cluster, so they get Fusion unless this is set to false. Fusion follows global.logFileStorageMode: in s3 mode it uploads each run's logs to s3LogFileStorage. NOTE: NFS mode is deprecated and will be removed end of 2026. |
 | `fusion.env` | `object` | `{}` | Environment variables for OLake Fusion Add custom environment variables here Example:   env:     CUSTOM_VAR: "value"     FEATURE_FLAG: "true" |
 | `fusion.image` | `object` | `{"pullPolicy":"Always","repository":"olakego/fusion","tag":"latest"}` | - Fusion (Amoro) container image |
 | `fusion.nodeSelector` | `object` | `{}` | - Pod scheduling constraints for the Fusion pod |
@@ -262,4 +262,5 @@ Miscellaneous and additional configuration parameters that do not belong to the 
 | `gitops.serviceAccount.annotations` | `object` | `{}` |  |
 | `gitops.serviceAccount.create` | `bool` | `true` | Create a dedicated olake-ui ServiceAccount when global.jobServiceAccount.create is false |
 | `gitops.serviceAccount.name` | `string` | `""` | ServiceAccount name. With create true it names the created one (default <fullname>-ui); with create false it is an existing ServiceAccount the GitOps Role binds to |
+| `ingestion.enabled` | `bool` | `true` | Run ingestion (sources, destinations, jobs). Set to false for a Fusion-only install: OLake UI, Fusion, the Spark optimizer, Postgres and the log storage, without olake-workers or Temporal. Needs an olake-ui image that supports ENABLE_INGESTION. |
 

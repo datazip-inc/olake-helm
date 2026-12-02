@@ -23,6 +23,23 @@
 -   **Elasticsearch**: Advanced visibility and search capabilities for Temporal
 -   **S3 Storage**(Optional): S3-compatible storage for job config and log files. Uses in-cluster MinIO by default, or an external S3-compatible endpoint (AWS S3, MinIO, GCS S3 API, etc.)
 -   **NFS Server**(Optional): Self-managed in-cluster NFS server with dynamic provisioning for shared storage. **DEPRECATED** — currently default, but NFS support will be removed at end of 2026. Switch to S3 (`global.logFileStorageMode: s3`).
+-   **Fusion**: Iceberg compaction (Maintenance in OLake UI): the Fusion server and a Spark optimizer that runs on Kubernetes.
+
+### Install modes
+
+Two switches decide what the chart installs.
+
+| Mode | Values | Installs |
+| --- | --- | --- |
+| Ingestion + Maintenance (default for new installs) | none | Everything above |
+| Ingestion only | `fusion.enabled: false` | Everything except Fusion |
+| Maintenance only (Fusion-only) | `ingestion.enabled: false` | OLake UI, PostgreSQL, Fusion, Spark optimizer, and the log storage (NFS server or MinIO). olake-workers and Temporal do not run |
+
+When `fusion.enabled` is not set, Fusion is installed on new installs, but `helm upgrade` of a release that does not have Fusion yet keeps it without Fusion. The chart checks the cluster for this, so `helm template` and Argo CD (which render without the cluster) always get Fusion unless `fusion.enabled: false` is set.
+
+Fusion keeps its run logs in the same storage as OLake, in every mode: `global.logFileStorageMode: nfs` puts them on the shared NFS volume, and `s3` puts them in S3, which is the built-in MinIO unless `s3LogFileStorage.minio.enabled: false` with your own S3 details (see [Shared Storage Configuration](#shared-storage-configuration)). Maintenance-only installs therefore still install the NFS server (NFS mode) or MinIO (S3 mode). Without olake-workers nothing deletes old Fusion logs, so for long-running installs use S3 with a bucket lifecycle rule on the `fusion/logs/` prefix. Maintenance-only installs need an olake-ui image that supports `ENABLE_INGESTION`.
+
+Fusion's database (`fusion`, or `fusion_database` for external PostgreSQL) is created at startup when it does not exist, on the built-in or an external PostgreSQL. Creating it needs the PostgreSQL user to have permission to create databases; if it does not, create the database yourself.
 
 ## Prerequisites
 
@@ -50,8 +67,14 @@ helm repo update
 
 ### Step 2: Install the Chart
 ```bash
-# Using default values.yaml file
+# Ingestion + Maintenance (Fusion), using the default values.yaml file
 helm install olake olake/olake
+
+# Ingestion only
+helm install olake olake/olake --set fusion.enabled=false
+
+# Maintenance (Fusion) only: no olake-workers or Temporal
+helm install olake olake/olake --set ingestion.enabled=false
 ```
 
 A custom values file could be crafted that would define/override any of the values exposed into the default [values.yaml](https://github.com/datazip-inc/olake-helm/helm/olake/values.yaml).
@@ -80,6 +103,12 @@ helm upgrade olake olake/olake
 # Upgrade with new values
 helm upgrade olake olake/olake -f new-values.yaml
 ```
+
+**Fusion on upgrade.** A release installed without Fusion stays without it on `helm upgrade`, as long as `fusion.enabled` is not set. To add Fusion, upgrade with `--set fusion.enabled=true`.
+
+**Argo CD users.** Argo CD renders the chart without access to the cluster, so the chart cannot tell an upgrade from a new install: an Argo CD application without `fusion.enabled` gets Fusion added on its next sync. Set `fusion.enabled: false` in the application's values before moving to this chart version if you do not want Fusion.
+
+**Upgrading a release that already has Fusion.** OLake UI no longer waits for Fusion to start (the `wait-for-fusion` init container is gone). Use an olake-ui image that logs in to Fusion on first use; older images exit when Fusion is not reachable yet and are restarted by Kubernetes until it is.
 
 ## Configuring the Helm Chart
 
@@ -352,7 +381,7 @@ global:
 
 ### Shared Storage Configuration
 
-OLake requires **one** shared storage backend for job config and log files: **S3** or **NFS**. Only one is used at a time, selected with `global.logFileStorageMode`. NFS (`nfs`) is currently the default but is **deprecated** and will be removed at end of 2026. Switch to S3 by setting `global.logFileStorageMode: s3` and configuring `s3LogFileStorage`. Fusion is currently not supported with S3.
+OLake requires **one** shared storage backend for job config and log files: **S3** or **NFS**. Only one is used at a time, selected with `global.logFileStorageMode`. NFS (`nfs`) is currently the default but is **deprecated** and will be removed at end of 2026. Switch to S3 by setting `global.logFileStorageMode: s3` and configuring `s3LogFileStorage`. Fusion uses the same storage for its run logs (see **Fusion** below).
 
 OLake can store job config and log files in S3-compatible storage. For production, a hosted S3-compatible service such as AWS S3, GCS (S3 API), or an existing MinIO cluster should be used. This is achieved by disabling the built-in MinIO and providing an existing bucket. An example is given below:
 

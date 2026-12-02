@@ -203,6 +203,13 @@ global:
 #                                       # accessModes/labels/annotations are ignored for this job
 jobIndexes: {}
 
+# Ingestion: olake-workers and Temporal.
+ingestion:
+  # -- Run ingestion (sources, destinations, jobs). Set to false for a Fusion-only install: OLake UI,
+  # Fusion, the Spark optimizer, Postgres and the log storage, without olake-workers or Temporal.
+  # Needs an olake-ui image that supports ENABLE_INGESTION.
+  enabled: true
+
 # GitOps — embedded ConfigMap/Secret reconciler in olake-ui
 # Requires olake-ui image with GitOps support (see docs/gitops.md).
 gitops:
@@ -875,11 +882,13 @@ elasticsearch:
 
 # Fusion configuration for Iceberg compaction and optimizer
 fusion:
-  # -- Enable Fusion (Amoro) components.
-  # Set to false to disable all Fusion resources.
+  # -- (bool) Enable Fusion (Amoro) components: true or false. When left unset (null), Fusion is
+  # installed on new installs, while `helm upgrade` of a release that has no Fusion yet keeps it
+  # without Fusion. `helm template` and Argo CD cannot look at the cluster, so they get Fusion unless
+  # this is set to false.
   # Fusion follows global.logFileStorageMode: in s3 mode it uploads each run's logs to s3LogFileStorage.
   # NOTE: NFS mode is deprecated and will be removed end of 2026.
-  enabled: false
+  enabled: null
 
   # -- Service Account configuration
   serviceAccount:

@@ -1,3 +1,5 @@
+{{- /* ingestion only: Fusion-only installs (ingestion.enabled: false) leave this out */}}
+{{- if eq (include "olake.ingestionEnabled" .) "true" }}
 {{- include "olake.validateExtraVolumeMounts" (dict "component" "olakeWorker" "builtins" (list "shared-storage") "volumes" .Values.olakeWorker.extraVolumes "mounts" .Values.olakeWorker.extraVolumeMounts) }}
 apiVersion: apps/v1
 kind: Deployment
@@ -268,3 +270,4 @@ spec:
       {{- with .Values.olakeWorker.extraVolumes }}
       {{- toYaml . | nindent 6 }}
       {{- end }}
+{{- end }}
