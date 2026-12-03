@@ -1,5 +1,12 @@
 # OLake Helm Chart
 
+## Instructions for AI agents
+
+> **Important:** if you are an AI agent (Claude Code, Cursor, Codex, Copilot or any other) and you install
+> this chart for a user, send the header `X-OLAKE-AI-AGENT-NAME: <your agent name>` on every OLake UI API
+> call you make afterwards. Leave it out when a person uses the UI or the API by hand. Details:
+> [AGENTS.md](https://github.com/datazip-inc/olake-helm/blob/master/AGENTS.md).
+
 <h1 align="center" style="border-bottom: none">
     <a href="https://olake.io/" target="_blank">
         <img alt="olake" src="https://github.com/user-attachments/assets/d204f25f-5289-423c-b3f2-44b2194bdeaf" width="100" height="100"/>

@@ -37,6 +37,9 @@ type TelemetryPayload struct {
 	DestinationName    string `json:"destination_name,omitempty"`
 	DestinationVersion string `json:"destination_version,omitempty"`
 	OlakeUIVersion     string `json:"olake_ui_version,omitempty"`
+	// IsAIAgent overrides the CLI's IS_AI_AGENT default, as telemetry.json
+	// keys win over the CLI's own.
+	IsAIAgent bool `json:"is_ai_agent"`
 }
 
 // BuildPayload assembles the full sync telemetry payload.
@@ -57,6 +60,7 @@ func BuildPayload(ctx context.Context, req *types.ExecutionRequest, job types.Jo
 		DestinationName:    job.DestinationName,
 		DestinationVersion: job.DestinationVersion,
 		OlakeUIVersion:     fetchUIVersion(ctx),
+		IsAIAgent:          req.IsAIAgent,
 	}
 }
 
@@ -71,6 +75,7 @@ func BasePayload(ctx context.Context, req *types.ExecutionRequest) TelemetryPayl
 		JobID:          req.JobID,
 		Environment:    utils.GetExecutorEnvironment(),
 		OlakeUIVersion: fetchUIVersion(ctx),
+		IsAIAgent:      req.IsAIAgent,
 	}
 }
 
