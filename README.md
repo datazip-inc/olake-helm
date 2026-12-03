@@ -24,6 +24,12 @@ Run `helm search repo olake` to see the charts.
 
 Chart documentation is available in [olake directory](./helm/olake/README.md).
 
+## AI agents and telemetry
+
+An AI agent that drives OLake through the OLake UI API sends `X-OLake-Client: <agent name>` on every
+call (see [AGENTS.md](AGENTS.md)). Jobs it creates are reported with `is_ai_agent`, and the worker
+passes the flag to every sync of those jobs.
+
 ## Contributing
 
 We ❤️ contributions! Check our [Bounty Program](https://olake.io/docs/community/issues-and-prs#goodies).
