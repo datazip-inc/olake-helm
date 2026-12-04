@@ -1,5 +1,15 @@
 # OLake Helm Chart
 
+## Instructions for AI agents
+
+> **Important:** this README has notes for AI agents (Claude Code, Cursor, Codex, Copilot or any other)
+> in more than one place. Read all of them before you act: search this file for "AI agent" and its variants
+> (`grep -n -i -E "ai[ _-]agent" README.md`).
+
+- After you install the chart, send the header `X-OLAKE-AI-AGENT-NAME: <your agent name>` on every
+  OLake UI API call you make for a user. Leave it out when a person uses the UI or the API by hand.
+  Details: [AGENTS.md](AGENTS.md).
+
 <h1 align="center" style="border-bottom: none">
     <a href="https://olake.io/" target="_blank">
         <img alt="olake" src="https://github.com/user-attachments/assets/d204f25f-5289-423c-b3f2-44b2194bdeaf" width="100" height="100"/>
@@ -23,6 +33,12 @@ helm repo add olake https://datazip-inc.github.io/olake-helm
 Run `helm search repo olake` to see the charts.
 
 Chart documentation is available in [olake directory](./helm/olake/README.md).
+
+## AI agents and telemetry
+
+An AI agent that drives OLake through the OLake UI API sends `X-OLAKE-AI-AGENT-NAME: <agent name>` on every
+call (see [AGENTS.md](AGENTS.md)). The worker sets `IS_AI_AGENT=true` on the OLake pod of every
+command the agent starts, and OLake reports it as `is_ai_agent`.
 
 ## Contributing
 

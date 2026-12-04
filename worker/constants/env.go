@@ -86,6 +86,9 @@ const (
 	// job's index volume here and pins the variable on the driver container.
 	EnvIndexDBDir = "OLAKE_INDEX_DB_DIR"
 
+	// set on the driver container for every command: true for a run an AI agent started, else false.
+	EnvIsAIAgent = "IS_AI_AGENT"
+
 	// Pebble tuning passed to the driver alongside the index directory.
 	EnvIndexDBCacheSize    = "OLAKE_INDEX_DB_CACHE_SIZE"
 	EnvIndexDBMaxOpenFiles = "OLAKE_INDEX_DB_MAX_OPEN_FILES"
