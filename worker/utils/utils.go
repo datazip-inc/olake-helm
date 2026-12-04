@@ -407,6 +407,8 @@ func RevertUpdatesInSchedule(req *types.ExecutionRequest) {
 
 	req.Command = types.Sync
 	req.Args = SetCatalogArgs(args, split)
+	// an agent's clear must not flag the job's scheduled syncs
+	req.IsAIAgent = false
 }
 
 // ExtractJSONAndMarshal extracts and returns the last valid JSON block from output
