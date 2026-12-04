@@ -1,3 +1,5 @@
+{{- $ingestion := eq (include "olake.ingestionEnabled" .) "true" }}
+{{- $fusion := eq (include "olake.fusionEnabled" .) "true" }}
 {{- $builtinVolumes := list "olake-config" "shared-storage" }}
 {{- if first .Values.global.imagePullSecrets }}{{ $builtinVolumes = append $builtinVolumes "registry-creds" }}{{ end }}
 {{- include "olake.validateExtraVolumeMounts" (dict "component" "olakeUI" "builtins" $builtinVolumes "volumes" .Values.olakeUI.extraVolumes "mounts" .Values.olakeUI.extraVolumeMounts) }}
@@ -64,9 +66,36 @@ spec:
       {{- if (include "olake.uiServiceAccountName" .) }}
       serviceAccountName: {{ include "olake.uiServiceAccountName" . }}
       {{- end }}
-      {{- if or .Values.temporal.enabled .Values.fusion.enabled (and .Values.s3LogFileStorage.minio.enabled (eq (include "olake.storageMode" .) "s3")) }}
+      {{- if or (not $ingestion) .Values.temporal.enabled (and .Values.s3LogFileStorage.minio.enabled (eq (include "olake.storageMode" .) "s3")) }}
       initContainers:
-      {{- if .Values.temporal.enabled }}
+      {{- if not $ingestion }}
+      # Fusion-only install: nothing else holds OLake UI back until PostgreSQL accepts connections
+      # (with ingestion, the Temporal namespace step does), so wait for it here.
+      - name: wait-for-postgresql
+        image: "{{ include "olake.registryBase" . }}/{{ .Values.postgresql.image.repository }}:{{ .Values.postgresql.image.tag }}"
+        imagePullPolicy: IfNotPresent
+        command:
+        - /bin/sh
+        - -c
+        - |
+          until pg_isready -h "$PGHOST" -p "$PGPORT" -q; do
+            echo "PostgreSQL is not ready yet. Waiting..."
+            sleep 2
+          done
+          echo "PostgreSQL is ready!"
+        env:
+        - name: PGHOST
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "olake.postgresql.secretName" . }}
+              key: {{ if .Values.postgresql.enabled }}host{{ else }}{{ .Values.postgresql.external.secretKeys.host }}{{ end }}
+        - name: PGPORT
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "olake.postgresql.secretName" . }}
+              key: {{ if .Values.postgresql.enabled }}port{{ else }}{{ .Values.postgresql.external.secretKeys.port }}{{ end }}
+      {{- end }}
+      {{- if and $ingestion .Values.temporal.enabled }}
       - name: create-temporal-namespace
         image: "{{ include "olake.registryBase" . }}/{{ .Values.temporal.adminTools.image.repository }}:{{ .Values.temporal.adminTools.image.tag }}"
         imagePullPolicy: {{ .Values.temporal.adminTools.image.pullPolicy }}
@@ -101,21 +130,8 @@ spec:
             sleep 5
           done
       {{- end }}
-      {{- if .Values.fusion.enabled }}
-      - name: wait-for-fusion
-        image: "{{ include "olake.registryBase" . }}/library/busybox:latest"
-        imagePullPolicy: IfNotPresent
-        command:
-        - /bin/sh
-        - -c
-        - |
-          echo "Waiting for Fusion REST service to be ready..."
-          until nc -z {{ include "olake.fullname" . }}-fusion-rest.{{ include "olake.namespace" . }}.svc.cluster.local 1630; do
-            echo "Fusion REST service is not ready yet. Waiting..."
-            sleep 5
-          done
-          echo "Fusion REST service is ready!"
-      {{- end }}
+      {{- /* No wait for Fusion: OLake-UI logs in to Fusion on first use, so a slow or failed Fusion
+      does not keep OLake-UI (and ingestion) from starting. */}}
       {{- if and .Values.s3LogFileStorage.minio.enabled (eq (include "olake.storageMode" .) "s3") }}
       - name: wait-for-minio
         image: "{{ include "olake.registryBase" . }}/library/busybox:latest"
@@ -163,8 +179,13 @@ spec:
             fieldRef:
               fieldPath: metadata.namespace
         {{- end }}
+        {{- if not $ingestion }}
+        # Fusion-only install: no Temporal, ingestion pages and APIs are off
+        - name: ENABLE_INGESTION
+          value: "false"
+        {{- end }}
         # Fusion configuration
-        {{- if .Values.fusion.enabled }}
+        {{- if $fusion }}
         - name: ENABLE_OPTIMIZATION
           value: "true"
         - name: OPTIMIZATION_BASE_URL
@@ -248,7 +269,7 @@ spec:
               key: OLAKE_S3_SECRET_ACCESS_KEY
         {{- end }}
         {{- end }}
-        {{- if not .Values.temporal.enabled }}
+        {{- if and $ingestion (not .Values.temporal.enabled) }}
         envFrom:
         - secretRef:
             name: {{ include "olake.temporal.secretName" . }}
