@@ -75,6 +75,7 @@ func (d *DockerExecutor) Execute(ctx context.Context, req *types.ExecutionReques
 	// Environment variables propagation
 	envVars := utils.GetWorkerEnvVars()
 	envVars[constants.EnvS3ConfigFolder] = utils.ConnectorConfigDir(req.Command, req.WorkflowID)
+	envVars[constants.EnvIsAIAgent] = strconv.FormatBool(req.IsAIAgent)
 	if indexMount != nil {
 		envVars[constants.EnvIndexDBDir] = indexMount.Target
 

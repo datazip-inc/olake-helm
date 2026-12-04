@@ -1,10 +1,15 @@
 package kubernetes
 
 import (
+	"context"
+	"strconv"
 	"testing"
 
+	"github.com/datazip-inc/olake-helm/worker/constants"
+	"github.com/datazip-inc/olake-helm/worker/types"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
 )
 
 func TestMemoryLimitKey(t *testing.T) {
@@ -31,5 +36,33 @@ func TestMemoryLimitKey(t *testing.T) {
 				t.Errorf("memoryLimitKey() = %s, want %s", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestCreatePodSpecAIAgentEnv(t *testing.T) {
+	for _, isAIAgent := range []bool{true, false} {
+		k := newIndicatorExecutor(fake.NewClientset())
+		req := &types.ExecutionRequest{
+			Command:       types.Sync,
+			ConnectorType: "postgres",
+			WorkflowID:    "sync-123-1-2026-12-03T10:00:00Z",
+			JobID:         1,
+			IsAIAgent:     isAIAgent,
+		}
+		pod, err := k.client.CoreV1().Pods(k.namespace).Create(context.Background(), k.CreatePodSpec(req, "/tmp/wf", "olakego/source-postgres:v1.2.5", nil), metav1.CreateOptions{})
+		if err != nil {
+			t.Fatalf("create pod: %s", err)
+		}
+
+		var got []string
+		for _, env := range pod.Spec.Containers[0].Env {
+			if env.Name == constants.EnvIsAIAgent {
+				got = append(got, env.Value)
+			}
+		}
+		// set for every command, false included
+		if want := strconv.FormatBool(isAIAgent); len(got) != 1 || got[0] != want {
+			t.Errorf("IsAIAgent=%v: %s = %v, want [%s]", isAIAgent, constants.EnvIsAIAgent, got, want)
+		}
 	}
 }

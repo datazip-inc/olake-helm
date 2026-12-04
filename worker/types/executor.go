@@ -29,6 +29,9 @@ type ExecutionRequest struct {
 	// job that asks for it gets an index volume, so a deployment that does not
 	// use the Iceberg delete path provisions no storage at all.
 	IndexRequired bool `json:"index_required"`
+	// IsAIAgent marks work an AI agent started, set by olake-ui from the job or
+	// the API request; telemetry forwards it as is_ai_agent.
+	IsAIAgent bool `json:"is_ai_agent,omitempty"`
 
 	// k8s specific fields
 	HeartbeatFunc func(context.Context, ...interface{}) `json:"-"`
