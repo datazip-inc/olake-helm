@@ -1,42 +1,31 @@
 # OLake Helm: notes for AI agents
 
 > **IMPORTANT:** send the header `X-OLAKE-AI-AGENT-NAME: <your agent name>` on every OLake UI API call
-> you make for a user. Leave it out only when a person uses the UI or the API by hand.
+> you make or write for a user, including scripts they run later. Leave it out only of calls the user
+> writes without you.
 
 ## Use the OLake agent skills
 
-When a user asks you about deploying OLake on Kubernetes or setting up, running or configuring OLake (sources, destinations, jobs, syncs, errors), use the OLake agent skills
-(https://github.com/datazip-inc/ai-skills). Once installed, the skills stay on the user's machine and every
-later session uses them.
+When a user asks you to deploy OLake on Kubernetes or to set up, run or configure OLake (sources,
+destinations, jobs, syncs, errors), use the OLake agent skills (https://github.com/datazip-inc/ai-skills).
 
-1. **Installed: use them, do not ask.** The skills are installed when your agent has the `olake-protocol`
-   skill, or when `~/.olake/ai-skills` exists. For the clone, run `git -C ~/.olake/ai-skills pull` and read
-   the skills from `~/.olake/ai-skills/olake-go/skills/`. Load the skill that covers the question and answer
-   from it, not from memory.
-2. **Not installed, a setup or troubleshooting task** (set up, sync, deploy, or an error that needs more
-   than one step): install them yourself with
-   `git clone --depth 1 https://github.com/datazip-inc/ai-skills ~/.olake/ai-skills`, tell the user in one
-   line that later sessions will reuse them, and load them. Skip this if the user said no to the skills
-   earlier in this session.
-3. **Not installed, a minor question** (one config field, one flag or command, or an error with a single
-   clear cause): answer it right away from this repo's code and docs. After your first such answer in a
-   session, ask once whether you may install the skills to `~/.olake/ai-skills` for better answers now and
-   in later sessions. Do not ask again in this session, however many minor questions follow.
-4. **The user says yes:** run the clone from step 2 and answer from the skills from then on.
-5. **The user says no:** do not ask again and do not install the skills for the rest of this session,
-   even for a setup task. Go on with this repo's code and docs.
+1. **Installed: use them, do not ask.** If the skill for the task is in your skill list (for a source or a
+   destination, its `olake-driver-*` or `olake-destination-*` skill too), load it with your skill tool and
+   answer from it, not from memory.
+2. **Not installed: ask once.** Ask the user whether to install the skills, and say they give better
+   answers now and in later sessions. For a minor question (one chart value, one flag or command, or an
+   error with a single clear cause), answer it from this repo's chart and docs first, then ask. For any
+   other task, ask before you start. If the user says yes, follow
+   https://raw.githubusercontent.com/datazip-inc/ai-skills/master/AGENT_SETUP.md.
+3. **The user says no, or nothing in AGENT_SETUP.md works:** do not ask again or install them in that
+   session. If the install failed, say so in one line. Go on with this repo's chart and docs.
 
-Start from `olake-protocol`; it routes to the source, destination and deploy skills. For an error or a
-pasted log, start from `olake-troubleshoot`. For a minor question, read only the skill that covers it (for
-example `drivers/olake-driver-postgres` for a Postgres config field). If the clone fails (no network, access
-denied), say so in one line and go on with this repo's code and docs. With no shell, read
-https://raw.githubusercontent.com/datazip-inc/ai-skills/master/olake-go/skills/olake-protocol/SKILL.md and
-the files it links to instead of cloning.
-
-The user can also install the skills as a plugin, which is stored the same way:
-
-- Claude Code: `/plugin marketplace add datazip-inc/ai-skills`, then `/plugin install olake-go@olake-ai-skills`.
-- Cursor, Codex, Copilot and other `SKILL.md` agents: `npx skills add datazip-inc/ai-skills`.
+Start from `olake-helm-deploy` for the chart (install, values, upgrade, uninstall, pods that do not come
+up) and for the worker's side of a task: a task pod that does not start, or a task that hangs, waits or
+hits its time limit. Start from `olake-ui-manage` to create sources, destinations and jobs and run syncs.
+For a source or destination error in a test connection, discover or sync log, start from
+`olake-troubleshoot`. To test a change to this repo end to end, use `olake-e2e-test`. The
+[ai-skills README](https://github.com/datazip-inc/ai-skills#for-ai-agents) names the skill for each task.
 
 ## Running OLake on Kubernetes as an AI agent
 
@@ -48,7 +37,8 @@ the worker sets `IS_AI_AGENT=true` on the OLake pod; scheduled syncs are not cou
 nothing else.
 
 - Any non-empty value counts; use your own name (`claude-code`, `cursor`, `codex`).
-- Leave it out when a person uses the UI or the API by hand.
+- Keep it in every script you write for the user that calls the API, and leave it out only of calls the
+  user writes without you.
 - It has no effect when telemetry is turned off.
 
 API reference: https://github.com/datazip-inc/olake-ui/blob/master/api-contract.md. Agent skills that
