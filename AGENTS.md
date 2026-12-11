@@ -51,5 +51,17 @@ nothing else.
 - Leave it out when a person uses the UI or the API by hand.
 - It has no effect when telemetry is turned off.
 
-API reference: https://github.com/datazip-inc/olake-ui/blob/master/api-contract.md. Agent skills that
-do this for you: https://github.com/datazip-inc/ai-skills
+API reference: https://github.com/datazip-inc/olake-ui/blob/master/api-contract.md.
+
+## Agent skills
+
+Before you deploy OLake on Kubernetes with this chart for a user, load the matching skill from the
+`olake-helm` plugin in https://github.com/datazip-inc/ai-skills.
+
+- `olake-helm-deploy`: install the chart at a pinned version, configure values, reach the UI, upgrade,
+  read logs and uninstall.
+- `olake-ui-manage` (`olake-ui` plugin): sources, destinations, jobs, syncs and run logs, in the UI or the API.
+- `olake-e2e-test` (`olake-dev` plugin): test a change to this repo end to end.
+
+Install: `npx skills add datazip-inc/ai-skills`. In Claude Code: `/plugin marketplace add datazip-inc/ai-skills`,
+then `/plugin install olake-helm@olake-ai-skills`.
