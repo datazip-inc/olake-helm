@@ -1,4 +1,4 @@
-{{- if .Values.fusion.enabled }}
+{{- if eq (include "olake.fusionEnabled" .) "true" }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -57,64 +57,72 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       serviceAccountName: {{ include "olake.fusionServiceAccountName" . }}
+      {{- $pgKeys := dict "host" "host" "port" "port" "username" "username" "password" "password" "fusion_database" "fusion_database" }}
+      {{- if not .Values.postgresql.enabled }}
+      {{- $pgKeys = .Values.postgresql.external.secretKeys }}
+      {{- end }}
       initContainers:
-      {{- if .Values.postgresql.enabled }}
+      # Creates Fusion's database when it does not exist, on the built-in or an external PostgreSQL.
+      # An existing database is only connected to; creating one needs the CREATEDB permission.
       - name: create-fusion-database
         image: "{{ include "olake.registryBase" . }}/{{ .Values.postgresql.image.repository }}:{{ .Values.postgresql.image.tag }}"
         imagePullPolicy: IfNotPresent
         command: ["bash", "-c"]
         args:
           - |
-            set -e
-            echo "Waiting for PostgreSQL service to be resolvable..."
-            until nslookup "${POSTGRES_HOST}" > /dev/null 2>&1; do
-              echo "PostgreSQL service not yet resolvable. Waiting..."
+            set -uo pipefail
+            export PGPASSWORD="${POSTGRES_PASSWORD}"
+            echo "Waiting for PostgreSQL at ${POSTGRES_HOST}:${POSTGRES_PORT}..."
+            until pg_isready -h "${POSTGRES_HOST}" -p "${POSTGRES_PORT}" -q; do
+              echo "PostgreSQL is not ready yet. Waiting..."
               sleep 2
             done
-            echo "PostgreSQL service is resolvable!"
 
-            echo "Waiting for PostgreSQL to be ready (port check)..."
-            until nc -z "${POSTGRES_HOST}" "${POSTGRES_PORT}"; do
-              echo "PostgreSQL port not ready yet. Waiting..."
-              sleep 2
-            done
-            echo "PostgreSQL port is ready!"
-
-            export PGPASSWORD=${POSTGRES_PASSWORD}
-            echo "Attempting to create database 'fusion'..."
-            if ! psql -h "${POSTGRES_HOST}" -p "${POSTGRES_PORT}" -U "${POSTGRES_USER}" -lqt | cut -d \| -f 1 | grep -qw "${POSTGRES_DATABASE}"; then
-              psql -h "${POSTGRES_HOST}" -p "${POSTGRES_PORT}" -U "${POSTGRES_USER}" -d postgres -c "CREATE DATABASE ${POSTGRES_DATABASE}"
-              echo "Database '${POSTGRES_DATABASE}' created."
-            else
-              echo "Database '${POSTGRES_DATABASE}' already exists. Skipping creation."
+            # Connecting to the database itself needs no extra rights, so try that first.
+            if psql -h "${POSTGRES_HOST}" -p "${POSTGRES_PORT}" -U "${POSTGRES_USER}" -d "${POSTGRES_DATABASE}" -tAc "SELECT 1" >/dev/null 2>&1; then
+              echo "Database '${POSTGRES_DATABASE}' already exists."
+              exit 0
             fi
+
+            echo "Creating database '${POSTGRES_DATABASE}'..."
+            if ! out=$(psql -h "${POSTGRES_HOST}" -p "${POSTGRES_PORT}" -U "${POSTGRES_USER}" -d postgres -v ON_ERROR_STOP=1 \
+              -c "CREATE DATABASE \"${POSTGRES_DATABASE}\"" 2>&1); then
+              echo "${out}"
+              echo "ERROR: could not create database '${POSTGRES_DATABASE}' as user '${POSTGRES_USER}' on ${POSTGRES_HOST} (see above)." >&2
+              echo "Create the database yourself, or let '${POSTGRES_USER}' connect to the 'postgres' database and create databases (CREATEDB)." >&2
+              exit 1
+            fi
+            echo "Database '${POSTGRES_DATABASE}' created."
         env:
           - name: POSTGRES_HOST
             valueFrom:
               secretKeyRef:
                 name: {{ include "olake.postgresql.secretName" . }}
-                key: host
+                key: {{ $pgKeys.host }}
           - name: POSTGRES_PORT
             valueFrom:
               secretKeyRef:
                 name: {{ include "olake.postgresql.secretName" . }}
-                key: port
+                key: {{ $pgKeys.port }}
           - name: POSTGRES_USER
             valueFrom:
               secretKeyRef:
                 name: {{ include "olake.postgresql.secretName" . }}
-                key: username
+                key: {{ $pgKeys.username }}
           - name: POSTGRES_PASSWORD
             valueFrom:
               secretKeyRef:
                 name: {{ include "olake.postgresql.secretName" . }}
-                key: password
+                key: {{ $pgKeys.password }}
           - name: POSTGRES_DATABASE
+            {{- if or .Values.postgresql.enabled .Values.postgresql.external.existingSecret }}
             valueFrom:
               secretKeyRef:
                 name: {{ include "olake.postgresql.secretName" . }}
-                key: fusion_database
-      {{- end }}
+                key: {{ $pgKeys.fusion_database }}
+            {{- else }}
+            value: {{ .Values.postgresql.external.properties.fusion_database | default "fusion" | quote }}
+            {{- end }}
       containers:
         - name: fusion
           image: "{{ include "olake.registryBase" . }}/{{ .Values.fusion.image.repository }}:{{ .Values.fusion.image.tag }}"

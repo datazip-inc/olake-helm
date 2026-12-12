@@ -64,7 +64,9 @@ spec:
           check_service "minio" "http://{{ include "olake.minio.serviceName" . }}.{{ include "olake.namespace" . }}.svc.cluster.local:9000/minio/health/ready"
           {{- end }}
           
+          {{- if eq (include "olake.ingestionEnabled" .) "true" }}
           check_service "olake-workers" "http://olake-workers.{{ include "olake.namespace" . }}.svc.cluster.local:8090/ready"
+          {{- end }}
           
           echo "✓ OLake stack is fully operational."
           exit 0
