@@ -1,3 +1,4 @@
+{{- if eq (include "olake.ingestionEnabled" .) "true" }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -95,3 +96,4 @@ data:
   {{- if .Values.global.extraJobVolumeMounts }}
   OLAKE_JOB_VOLUME_MOUNTS: {{ .Values.global.extraJobVolumeMounts | toJson | quote }}
   {{- end }}
+{{- end }}

@@ -738,13 +738,14 @@ postgresql:
   # Provide Kubernetes secret containing database credentials
   external:
     # -- Name of the Kubernetes secret containing external database credentials
-    # The secret must contain keys: host, port, database, username, password
+    # The secret must contain keys: host, port, olake_database, temporal_database, fusion_database, username, password, ssl_mode
     # Example secret creation:
     #   kubectl create secret generic my-postgres-secret \
     #     --from-literal=host=my-postgres.example.com \
     #     --from-literal=port=5432 \
     #     --from-literal=olake_database=olake \
     #     --from-literal=temporal_database=temporal \
+    #     --from-literal=fusion_database=fusion \
     #     --from-literal=username=olake_user \
     #     --from-literal=password=my_secure_password \
     #     --from-literal=ssl_mode=disable

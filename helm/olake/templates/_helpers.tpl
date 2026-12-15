@@ -259,12 +259,12 @@ Return the Temporal secret name
 {{- end }}
 
 {{/*
-Ingestion (olake-workers, Temporal, job service account, GitOps): "true" unless ingestion.enabled is
-false. Fusion-only installs set it to false.
+Ingestion (olake-workers, Temporal, Elasticsearch): "true" unless ingestion.enabled is false.
+Fusion-only installs set it to false. The job ServiceAccount stays, since olake-ui runs as it.
 */}}
 {{- define "olake.ingestionEnabled" -}}
-{{- $v := (.Values.ingestion | default dict).enabled -}}
-{{- if kindIs "bool" $v -}}{{ $v }}{{- else -}}true{{- end -}}
+{{- $v := include "olake.parseBool" (dict "key" "ingestion.enabled" "value" (.Values.ingestion | default dict).enabled) -}}
+{{- if ne $v "" -}}{{ $v }}{{- else -}}true{{- end -}}
 {{- end -}}
 
 {{/*
@@ -276,12 +276,25 @@ cluster (kube-root-ca.crt exists in every namespace); `helm template` and Argo C
 cluster and therefore get Fusion on.
 */}}
 {{- define "olake.fusionEnabled" -}}
-{{- $v := .Values.fusion.enabled -}}
-{{- if kindIs "bool" $v -}}
+{{- $v := include "olake.parseBool" (dict "key" "fusion.enabled" "value" .Values.fusion.enabled) -}}
+{{- if ne $v "" -}}
 {{- $v -}}
 {{- else if and .Release.IsUpgrade (lookup "v1" "ConfigMap" .Release.Namespace "kube-root-ca.crt") (not (lookup "apps/v1" "Deployment" .Release.Namespace (printf "%s-fusion" (include "olake.fullname" .)))) -}}
 false
 {{- else -}}
 true
+{{- end -}}
+{{- end -}}
+
+{{/*
+"true", "false", or "" when unset (null or an empty string). Also accepts the strings "true" and
+"false" (--set-string, Argo CD forceString), and fails on any other value.
+*/}}
+{{- define "olake.parseBool" -}}
+{{- $v := .value -}}
+{{- if kindIs "bool" $v -}}{{ $v }}
+{{- else if and (kindIs "string" $v) $v -}}
+{{- if has (lower $v) (list "true" "false") -}}{{ lower $v }}{{- else -}}{{ fail (printf "%s must be true or false, got %q" .key $v) }}{{- end -}}
+{{- else if not (or (kindIs "invalid" $v) (kindIs "string" $v)) -}}{{ fail (printf "%s must be true or false" .key) }}
 {{- end -}}
 {{- end -}}

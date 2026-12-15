@@ -1,0 +1,122 @@
+suite: Fusion-only installs leave out ingestion resources
+templates:
+  - templates/olake-worker/service.yaml
+  - templates/olake-worker/configmap.yaml
+  - templates/olake-worker/secret.yaml
+  - templates/olake-worker/rbac.yaml
+  - templates/olake-worker/serviceaccount.yaml
+  - templates/olake-worker/job-serviceaccount.yaml
+  - templates/temporal/service.yaml
+  - templates/temporal/dynamicconfig.yaml
+  - templates/temporal/ui-deployment.yaml
+  - templates/temporal/ui-service.yaml
+  - templates/elasticsearch/deployment.yaml
+  - templates/elasticsearch/service.yaml
+  - templates/external-temporal-secret.yaml
+release:
+  name: olake
+  namespace: olake
+set:
+  elasticsearch.enabled: true
+  temporal.ui.enabled: true
+  temporal.ui.service.type: ClusterIP
+  temporal.ui.service.port: 8080
+tests:
+  - it: renders ingestion resources by default
+    asserts:
+      - hasDocuments:
+          count: 1
+        template: templates/olake-worker/service.yaml
+      - hasDocuments:
+          count: 1
+        template: templates/olake-worker/configmap.yaml
+      - hasDocuments:
+          count: 1
+        template: templates/olake-worker/secret.yaml
+      - hasDocuments:
+          count: 2
+        template: templates/olake-worker/rbac.yaml
+      - hasDocuments:
+          count: 1
+        template: templates/olake-worker/serviceaccount.yaml
+      - hasDocuments:
+          count: 1
+        template: templates/temporal/service.yaml
+      - hasDocuments:
+          count: 1
+        template: templates/temporal/dynamicconfig.yaml
+      - hasDocuments:
+          count: 1
+        template: templates/temporal/ui-deployment.yaml
+      - hasDocuments:
+          count: 1
+        template: templates/temporal/ui-service.yaml
+      - hasDocuments:
+          count: 1
+        template: templates/elasticsearch/deployment.yaml
+      - hasDocuments:
+          count: 1
+        template: templates/elasticsearch/service.yaml
+
+  - it: leaves them out of a Fusion-only install
+    set:
+      ingestion.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: templates/olake-worker/service.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/olake-worker/configmap.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/olake-worker/secret.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/olake-worker/rbac.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/olake-worker/serviceaccount.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/temporal/service.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/temporal/dynamicconfig.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/temporal/ui-deployment.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/temporal/ui-service.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/elasticsearch/deployment.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/elasticsearch/service.yaml
+
+  - it: keeps the job ServiceAccount in a Fusion-only install, since olake-ui runs as it
+    set:
+      ingestion.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 1
+        template: templates/olake-worker/job-serviceaccount.yaml
+
+  - it: renders the external Temporal secret with ingestion
+    set:
+      temporal.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 1
+        template: templates/external-temporal-secret.yaml
+
+  - it: leaves out the external Temporal secret in a Fusion-only install
+    set:
+      temporal.enabled: false
+      ingestion.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: templates/external-temporal-secret.yaml

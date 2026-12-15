@@ -45,6 +45,8 @@ Two switches decide what the chart installs.
 | Ingestion only | `fusion.enabled: false` | Everything except Fusion |
 | Maintenance only (Fusion-only) | `ingestion.enabled: false` | OLake UI, PostgreSQL, Fusion, Spark optimizer, and the log storage (NFS server or MinIO). olake-workers and Temporal do not run |
 
+Both switches take `true` or `false` (the strings `"true"` and `"false"` work too). The chart refuses to install when both end up off, and when `gitops.enabled` is set without ingestion. To move an existing release without Fusion to Maintenance only, set `fusion.enabled: true` together with `ingestion.enabled: false`. With `useStandardResources: false`, the olake-workers ServiceAccount, Role, RoleBinding and Secret are Helm hooks, which Helm does not remove: delete them yourself after the switch.
+
 When `fusion.enabled` is not set, Fusion is installed on new installs, but `helm upgrade` of a release that does not have Fusion yet keeps it without Fusion. The chart checks the cluster for this, so `helm template` and Argo CD (which render without the cluster) always get Fusion unless `fusion.enabled: false` is set.
 
 Fusion keeps its run logs in the same storage as OLake, in every mode: `global.logFileStorageMode: nfs` puts them on the shared NFS volume, and `s3` puts them in S3, which is the built-in MinIO unless `s3LogFileStorage.minio.enabled: false` with your own S3 details (see [Shared Storage Configuration](#shared-storage-configuration)). Maintenance-only installs therefore still install the NFS server (NFS mode) or MinIO (S3 mode). Without olake-workers nothing deletes old Fusion logs, so for long-running installs use S3 with a bucket lifecycle rule on the `fusion/logs/` prefix. Maintenance-only installs need olake-ui v0.10.0 or later (see [Prerequisites](#prerequisites)).
@@ -473,6 +475,7 @@ kubectl create secret generic external-postgres-secret \
   --from-literal=port="5432" \
   --from-literal=olake_database="olakeDB" \
   --from-literal=temporal_database="temporalDB" \
+  --from-literal=fusion_database="fusionDB" \
   --from-literal=username="username" \
   --from-literal=password="password" \
   --from-literal=ssl_mode="require"

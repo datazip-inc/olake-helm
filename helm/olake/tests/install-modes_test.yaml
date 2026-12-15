@@ -1,0 +1,182 @@
+suite: install modes (ingestion.enabled, fusion.enabled)
+templates:
+  - templates/olake-ui/deployment.yaml
+  - templates/olake-worker/deployment.yaml
+  - templates/fusion/deployment.yaml
+  - templates/fusion/configmap.yaml
+release:
+  name: olake
+  namespace: olake
+tests:
+  - it: installs ingestion and Fusion by default
+    asserts:
+      - hasDocuments:
+          count: 1
+        template: templates/olake-worker/deployment.yaml
+      - hasDocuments:
+          count: 1
+        template: templates/fusion/deployment.yaml
+
+  - it: fails when ingestion and Fusion are both off
+    set:
+      ingestion.enabled: false
+      fusion.enabled: false
+    asserts:
+      - failedTemplate:
+          errorPattern: "nothing to install"
+        template: templates/olake-ui/deployment.yaml
+
+  - it: fails when an upgrade turns ingestion off on a release without Fusion
+    release:
+      upgrade: true
+    kubernetesProvider:
+      scheme:
+        "v1/ConfigMap":
+          gvr:
+            version: "v1"
+            resource: "configmaps"
+          namespaced: true
+        "apps/v1/Deployment":
+          gvr:
+            group: "apps"
+            version: "v1"
+            resource: "deployments"
+          namespaced: true
+      objects:
+        - kind: ConfigMap
+          apiVersion: v1
+          metadata:
+            name: kube-root-ca.crt
+            namespace: olake
+    set:
+      ingestion.enabled: false
+    asserts:
+      - failedTemplate:
+          errorPattern: "nothing to install"
+        template: templates/olake-ui/deployment.yaml
+
+  - it: fails when GitOps is on without ingestion
+    set:
+      ingestion.enabled: false
+      gitops.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "gitops.enabled needs ingestion.enabled: true"
+        template: templates/olake-ui/deployment.yaml
+
+  - it: allows a Fusion-only install
+    set:
+      ingestion.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: templates/olake-worker/deployment.yaml
+      - hasDocuments:
+          count: 1
+        template: templates/fusion/deployment.yaml
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: ENABLE_INGESTION
+            value: "false"
+        template: templates/olake-ui/deployment.yaml
+
+  - it: reads the string "false" for fusion.enabled as false
+    set:
+      fusion.enabled: "false"
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: templates/fusion/deployment.yaml
+
+  - it: reads the string "TRUE" for fusion.enabled as true, even on an upgrade of a release without Fusion
+    release:
+      upgrade: true
+    kubernetesProvider:
+      scheme:
+        "v1/ConfigMap":
+          gvr:
+            version: "v1"
+            resource: "configmaps"
+          namespaced: true
+        "apps/v1/Deployment":
+          gvr:
+            group: "apps"
+            version: "v1"
+            resource: "deployments"
+          namespaced: true
+      objects:
+        - kind: ConfigMap
+          apiVersion: v1
+          metadata:
+            name: kube-root-ca.crt
+            namespace: olake
+    set:
+      fusion.enabled: "TRUE"
+    asserts:
+      - hasDocuments:
+          count: 1
+        template: templates/fusion/deployment.yaml
+
+  - it: reads the string "false" for ingestion.enabled as false
+    set:
+      ingestion.enabled: "false"
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: templates/olake-worker/deployment.yaml
+
+  - it: fails on a string other than true or false
+    set:
+      fusion.enabled: "on-demand"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'fusion.enabled must be true or false, got "on-demand"'
+        template: templates/olake-ui/deployment.yaml
+
+  - it: fails on a number
+    set:
+      ingestion.enabled: 0
+    asserts:
+      - failedTemplate:
+          errorPattern: "ingestion.enabled must be true or false"
+        template: templates/olake-worker/deployment.yaml
+
+  - it: keeps Fusion off on an upgrade of a release without Fusion
+    release:
+      upgrade: true
+    kubernetesProvider:
+      scheme:
+        "v1/ConfigMap":
+          gvr:
+            version: "v1"
+            resource: "configmaps"
+          namespaced: true
+        "apps/v1/Deployment":
+          gvr:
+            group: "apps"
+            version: "v1"
+            resource: "deployments"
+          namespaced: true
+      objects:
+        - kind: ConfigMap
+          apiVersion: v1
+          metadata:
+            name: kube-root-ca.crt
+            namespace: olake
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: templates/fusion/deployment.yaml
+
+  - it: treats an empty string as unset
+    set:
+      fusion.enabled: ""
+      ingestion.enabled: ""
+    asserts:
+      - hasDocuments:
+          count: 1
+        template: templates/fusion/deployment.yaml
+      - hasDocuments:
+          count: 1
+        template: templates/olake-worker/deployment.yaml
