@@ -47,7 +47,7 @@ Two switches decide what the chart installs.
 
 When `fusion.enabled` is not set, Fusion is installed on new installs, but `helm upgrade` of a release that does not have Fusion yet keeps it without Fusion. The chart checks the cluster for this, so `helm template` and Argo CD (which render without the cluster) always get Fusion unless `fusion.enabled: false` is set.
 
-Fusion keeps its run logs in the same storage as OLake, in every mode: `global.logFileStorageMode: nfs` puts them on the shared NFS volume, and `s3` puts them in S3, which is the built-in MinIO unless `s3LogFileStorage.minio.enabled: false` with your own S3 details (see [Shared Storage Configuration](#shared-storage-configuration)). Maintenance-only installs therefore still install the NFS server (NFS mode) or MinIO (S3 mode). Without olake-workers nothing deletes old Fusion logs, so for long-running installs use S3 with a bucket lifecycle rule on the `fusion/logs/` prefix. Maintenance-only installs need an olake-ui image that supports `ENABLE_INGESTION`.
+Fusion keeps its run logs in the same storage as OLake, in every mode: `global.logFileStorageMode: nfs` puts them on the shared NFS volume, and `s3` puts them in S3, which is the built-in MinIO unless `s3LogFileStorage.minio.enabled: false` with your own S3 details (see [Shared Storage Configuration](#shared-storage-configuration)). Maintenance-only installs therefore still install the NFS server (NFS mode) or MinIO (S3 mode). Without olake-workers nothing deletes old Fusion logs, so for long-running installs use S3 with a bucket lifecycle rule on the `fusion/logs/` prefix. Maintenance-only installs need olake-ui v0.10.0 or later (see [Prerequisites](#prerequisites)).
 
 Fusion's database (`fusion`, or `fusion_database` for external PostgreSQL) is created at startup when it does not exist, on the built-in or an external PostgreSQL. Creating it needs the PostgreSQL user to have permission to create databases; if it does not, create the database yourself.
 
@@ -55,6 +55,8 @@ Fusion's database (`fusion`, or `fusion_database` for external PostgreSQL) is cr
 
 -   Kubernetes 1.19+
 -   Helm 3.2.0+
+<!-- TODO(release): replace vX.Y.Z with the first olake-ui release that includes datazip-inc/olake-ui#566. Do not release the chart before that image is published. -->
+-   olake-ui image vX.Y.Z or later ([datazip-inc/olake-ui#566](https://github.com/datazip-inc/olake-ui/pull/566)). Older images exit when Fusion is not reachable yet and restart until it is, and do not support Fusion-only installs (`ENABLE_INGESTION`). The default `olakeUI.image.tag: latest` picks it up; set the tag to vX.Y.Z or later if you pin it.
 
 ## GitOps
 
@@ -118,7 +120,11 @@ helm upgrade olake olake/olake -f new-values.yaml
 
 **Argo CD users.** Argo CD renders the chart without access to the cluster, so the chart cannot tell an upgrade from a new install: an Argo CD application without `fusion.enabled` gets Fusion added on its next sync. Set `fusion.enabled: false` in the application's values before moving to this chart version if you do not want Fusion.
 
-**Upgrading a release that already has Fusion.** OLake UI no longer waits for Fusion to start (the `wait-for-fusion` init container is gone). Use an olake-ui image that logs in to Fusion on first use; older images exit when Fusion is not reachable yet and are restarted by Kubernetes until it is.
+**Previews show Fusion that the upgrade does not add.** `helm upgrade --dry-run` (client-side, the default) and the `helm diff` plugin also render without the cluster, so for a release without Fusion they show Fusion being added, while the real `helm upgrade` keeps it out. `helm upgrade --dry-run=server` (Helm 3.13+) and `helm diff upgrade --dry-run=server` look at the cluster and show what the upgrade will do.
+
+**Changing `fullnameOverride` or `nameOverride` removes Fusion.** The chart finds an existing Fusion by its Deployment name, which is derived from these values. An upgrade that changes either of them does not find it, treats the release as one without Fusion, and removes Fusion. Set `fusion.enabled: true` in the same upgrade to keep it.
+
+**Upgrading a release that already has Fusion.** OLake UI no longer waits for Fusion to start (the `wait-for-fusion` init container is gone). Use olake-ui vX.Y.Z or later (see [Prerequisites](#prerequisites)), which logs in to Fusion on first use; older images exit when Fusion is not reachable yet and are restarted by Kubernetes until it is.
 
 ## Configuring the Helm Chart
 
