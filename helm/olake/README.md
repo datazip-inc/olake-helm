@@ -45,7 +45,7 @@ Two switches decide what the chart installs.
 | Ingestion only | `fusion.enabled: false` | Everything except Fusion |
 | Maintenance only (Fusion-only) | `ingestion.enabled: false` | OLake UI, PostgreSQL, Fusion, Spark optimizer, and the log storage (NFS server or MinIO). olake-workers and Temporal do not run |
 
-When `fusion.enabled` is not set, Fusion is installed on new installs, but `helm upgrade` of a release that does not have Fusion yet keeps it without Fusion. The chart checks the cluster for this, so `helm template` and Argo CD (which render without the cluster) always get Fusion unless `fusion.enabled: false` is set.
+When `fusion.enabled` is not set, Fusion is installed on new installs, but `helm upgrade` of a release that does not have Fusion yet keeps it without Fusion. The chart checks the cluster for this, so `helm template` and Argo CD (which render without the cluster) always get Fusion unless `fusion.enabled: false` is set. The same applies to client-side `helm upgrade --dry-run` and helm-diff: they show Fusion being added when the real upgrade does not add it (`helm upgrade --dry-run=server` is accurate). Changing `fullnameOverride` or `nameOverride` on upgrade, with `fusion.enabled` not set, removes Fusion. Set `fusion.enabled` explicitly to avoid both.
 
 Fusion keeps its run logs in the same storage as OLake, in every mode: `global.logFileStorageMode: nfs` puts them on the shared NFS volume, and `s3` puts them in S3, which is the built-in MinIO unless `s3LogFileStorage.minio.enabled: false` with your own S3 details (see [Shared Storage Configuration](#shared-storage-configuration)). Maintenance-only installs therefore still install the NFS server (NFS mode) or MinIO (S3 mode). Without olake-workers nothing deletes old Fusion logs, so for long-running installs use S3 with a bucket lifecycle rule on the `fusion/logs/` prefix. Maintenance-only installs need olake-ui v0.10.0 or later (see [Prerequisites](#prerequisites)).
 
@@ -456,7 +456,8 @@ External PostgreSQL databases can be used instead of the built-in postgresql dep
 
 **Requirements:**
 - PostgreSQL 12+ with `btree_gin` extension enabled
-- The OLake and Temporal databases (and the Fusion database when Fusion is on) created on the PostgreSQL instance
+- The OLake and Temporal databases created on the PostgreSQL instance
+- With Fusion on: the Fusion database created too, or `CREATEDB` permission for the database user. Fusion's init container creates the database on first start when it does not exist, on external PostgreSQL as well
 - Network connectivity from Kubernetes cluster to PostgreSQL instance
 
 There are two ways to configure an external PostgreSQL database:
