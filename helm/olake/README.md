@@ -456,7 +456,7 @@ External PostgreSQL databases can be used instead of the built-in postgresql dep
 
 **Requirements:**
 - PostgreSQL 12+ with `btree_gin` extension enabled
-- Both OLake and Temporal databases created on the PostgreSQL instance
+- The OLake and Temporal databases (and the Fusion database when Fusion is on) created on the PostgreSQL instance
 - Network connectivity from Kubernetes cluster to PostgreSQL instance
 
 There are two ways to configure an external PostgreSQL database:
@@ -472,6 +472,7 @@ kubectl create secret generic external-postgres-secret \
   --from-literal=port="5432" \
   --from-literal=olake_database="olakeDB" \
   --from-literal=temporal_database="temporalDB" \
+  --from-literal=fusion_database="fusionDB" \
   --from-literal=username="username" \
   --from-literal=password="password" \
   --from-literal=ssl_mode="require"

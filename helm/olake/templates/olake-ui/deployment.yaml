@@ -1,5 +1,8 @@
 {{- $ingestion := eq (include "olake.ingestionEnabled" .) "true" }}
 {{- $fusion := eq (include "olake.fusionEnabled" .) "true" }}
+{{- if not (or $ingestion $fusion) }}
+{{- fail "nothing to install: ingestion.enabled is false and Fusion is off. Set fusion.enabled=true for a Maintenance-only (Fusion-only) install" }}
+{{- end }}
 {{- $builtinVolumes := list "olake-config" "shared-storage" }}
 {{- if first .Values.global.imagePullSecrets }}{{ $builtinVolumes = append $builtinVolumes "registry-creds" }}{{ end }}
 {{- include "olake.validateExtraVolumeMounts" (dict "component" "olakeUI" "builtins" $builtinVolumes "volumes" .Values.olakeUI.extraVolumes "mounts" .Values.olakeUI.extraVolumeMounts) }}
