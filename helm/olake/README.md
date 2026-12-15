@@ -55,8 +55,7 @@ Fusion's database (`fusion`, or `fusion_database` for external PostgreSQL) is cr
 
 -   Kubernetes 1.19+
 -   Helm 3.2.0+
-<!-- TODO(release): replace vX.Y.Z with the first olake-ui release that includes datazip-inc/olake-ui#566. Do not release the chart before that image is published. -->
--   olake-ui image vX.Y.Z or later ([datazip-inc/olake-ui#566](https://github.com/datazip-inc/olake-ui/pull/566)). Older images exit when Fusion is not reachable yet and restart until it is, and do not support Fusion-only installs (`ENABLE_INGESTION`). The default `olakeUI.image.tag: latest` picks it up; set the tag to vX.Y.Z or later if you pin it.
+-   olake-ui image v0.10.0 or later ([datazip-inc/olake-ui#566](https://github.com/datazip-inc/olake-ui/pull/566)). Older images exit when Fusion is not reachable yet and restart until it is, and do not support Fusion-only installs (`ENABLE_INGESTION`). The default `olakeUI.image.tag: latest` picks it up; set the tag to v0.10.0 or later if you pin it.
 
 ## GitOps
 
@@ -124,7 +123,7 @@ helm upgrade olake olake/olake -f new-values.yaml
 
 **Changing `fullnameOverride` or `nameOverride` removes Fusion.** The chart finds an existing Fusion by its Deployment name, which is derived from these values. An upgrade that changes either of them does not find it, treats the release as one without Fusion, and removes Fusion. Set `fusion.enabled: true` in the same upgrade to keep it.
 
-**Upgrading a release that already has Fusion.** OLake UI no longer waits for Fusion to start (the `wait-for-fusion` init container is gone). Use olake-ui vX.Y.Z or later (see [Prerequisites](#prerequisites)), which logs in to Fusion on first use; older images exit when Fusion is not reachable yet and are restarted by Kubernetes until it is.
+**Upgrading a release that already has Fusion.** OLake UI no longer waits for Fusion to start (the `wait-for-fusion` init container is gone). Use olake-ui v0.10.0 or later (see [Prerequisites](#prerequisites)), which logs in to Fusion on first use; older images exit when Fusion is not reachable yet and are restarted by Kubernetes until it is.
 
 ## Configuring the Helm Chart
 
