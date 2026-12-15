@@ -1,4 +1,4 @@
-{{- if .Values.fusion.enabled }}
+{{- if eq (include "olake.fusionEnabled" .) "true" }}
 {{/*
   The Spark optimizer. The pod runs spark-submit in client mode, so the pod itself is the Spark
   driver and Kubernetes owns its lifecycle: it is restarted when it dies, and rolled out when the

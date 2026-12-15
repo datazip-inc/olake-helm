@@ -1,4 +1,4 @@
-{{- if .Values.fusion.enabled }}
+{{- if eq (include "olake.fusionEnabled" .) "true" }}
 {{/*
   Configuration for the optimizer pod only. It is deliberately a separate ConfigMap from
   ams's config.yaml: the optimizer deployment checksums this file, so an ams-only setting
