@@ -18,8 +18,8 @@ import (
 )
 
 const (
-	DefaultQPS   = 50  // DefaultQPS defines the maximum queries per second allowed to the Kubernetes API server
-	DefaultBurst = 100 // DefaultBurst defines the maximum number of requests allowed in a burst to the Kubernetes API server
+	DefaultQPS   = 200 // DefaultQPS defines the maximum queries per second allowed to the Kubernetes API server
+	DefaultBurst = 400 // DefaultBurst defines the maximum number of requests allowed in a burst to the Kubernetes API server
 )
 
 type KubernetesExecutor struct {
