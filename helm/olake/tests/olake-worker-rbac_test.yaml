@@ -1,0 +1,47 @@
+suite: olake-worker rbac
+templates:
+  - templates/olake-worker/rbac.yaml
+release:
+  name: olake
+  namespace: olake
+tests:
+  - it: keeps the default rules when no extra rules are set
+    documentIndex: 0
+    asserts:
+      - isKind:
+          of: Role
+      - contains:
+          path: rules
+          content:
+            apiGroups: [""]
+            resources: ["persistentvolumeclaims"]
+            verbs: ["get", "create", "update"]
+      - notContains:
+          path: rules
+          content:
+            apiGroups: [""]
+            resources: ["persistentvolumeclaims"]
+            verbs: ["list", "delete"]
+
+  - it: appends extra rules after the default ones
+    documentIndex: 0
+    set:
+      olakeWorker:
+        rbac:
+          extraRules:
+            - apiGroups: [""]
+              resources: ["persistentvolumeclaims"]
+              verbs: ["list", "delete"]
+    asserts:
+      - equal:
+          path: rules[-1]
+          value:
+            apiGroups: [""]
+            resources: ["persistentvolumeclaims"]
+            verbs: ["list", "delete"]
+      - contains:
+          path: rules
+          content:
+            apiGroups: [""]
+            resources: ["persistentvolumeclaims"]
+            verbs: ["get", "create", "update"]
