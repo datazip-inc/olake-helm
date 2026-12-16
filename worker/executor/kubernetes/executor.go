@@ -134,7 +134,7 @@ func (k *KubernetesExecutor) Execute(ctx context.Context, req *types.ExecutionRe
 	imageName := utils.GetDockerImageName(req.ConnectorType, req.Version)
 
 	// Provision the per-job index volume before the pod that mounts it.
-	indexVolume, err := k.ensureIndexVolume(ctx, req.JobID, req.Command, req.IndexRequired, req.HeartbeatFunc)
+	indexVolume, err := k.EnsureIndexVolume(ctx, req.JobID, req.Command, req.IndexRequired, req.HeartbeatFunc)
 	if err != nil {
 		log.Error("failed to prepare index volume", "jobID", req.JobID, "command", req.Command, "error", err)
 		return "", err
