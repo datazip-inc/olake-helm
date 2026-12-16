@@ -45,3 +45,14 @@ tests:
             apiGroups: [""]
             resources: ["persistentvolumeclaims"]
             verbs: ["get", "create", "update"]
+
+  - it: rejects a rule with a misspelled key
+    set:
+      olakeWorker:
+        rbac:
+          extraRules:
+            - apiGroups: [""]
+              resource: ["persistentvolumeclaims"]
+              verbs: ["list"]
+    asserts:
+      - failedTemplate: {}

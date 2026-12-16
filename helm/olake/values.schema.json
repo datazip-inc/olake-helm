@@ -172,10 +172,12 @@
               "description": "Extra rules appended to the OLake Worker Role. Standard Kubernetes PolicyRule specs.",
               "items": {
                 "type": "object",
-                "required": ["verbs"],
+                "required": ["apiGroups", "resources", "verbs"],
+                "additionalProperties": false,
                 "properties": {
-                  "apiGroups": { "type": "array", "items": { "type": "string" } },
-                  "resources": { "type": "array", "items": { "type": "string" } },
+                  "apiGroups": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+                  "resources": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+                  "resourceNames": { "type": "array", "items": { "type": "string" } },
                   "verbs": { "type": "array", "minItems": 1, "items": { "type": "string" } }
                 }
               }
