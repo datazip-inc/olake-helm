@@ -146,7 +146,7 @@ func DinDTestContainer(t *testing.T) error {
 			exec dockerd --host=tcp://0.0.0.0:2375 --host=unix:///var/run/docker.sock
 			`,
 		},
-		WaitingFor: wait.ForExec([]string{"docker", "-H", "tcp://127.0.0.1:2375", "info"}).WithStartupTimeout(300 * time.Second).WithPollInterval(1 * time.Second),
+		WaitingFor: wait.ForExec([]string{"docker", "-H", "tcp://127.0.0.1:2375", "info"}).WithStartupTimeout(10 * time.Minute).WithPollInterval(1 * time.Second),
 	}
 
 	ctr, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
