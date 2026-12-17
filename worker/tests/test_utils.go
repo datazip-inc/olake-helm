@@ -56,11 +56,11 @@ const (
         docker compose ps
     `
 
-	// Start OLake UI application
+	// Start OLake UI application. Only the ingestion profile.
 	startOLakeUICmd = `
-        cd /mnt/ui && 
-        mkdir -p /mnt/olake-data && 
-        docker compose -f docker-compose-v1.yml -f /mnt/worker/tests/docker-compose.ci.yml up -d && 
+        cd /mnt/ui &&
+        mkdir -p /mnt/olake-data &&
+        docker compose -f docker-compose-v1.yml -f /mnt/worker/tests/docker-compose.ci.yml --profile ingestion up -d &&
         for i in $(seq 1 60); do
             if curl -f http://localhost:8000/health 2>/dev/null || curl -f http://localhost:8000 2>/dev/null; then
                 echo "OLake UI ready."
@@ -146,7 +146,7 @@ func DinDTestContainer(t *testing.T) error {
 			exec dockerd --host=tcp://0.0.0.0:2375 --host=unix:///var/run/docker.sock
 			`,
 		},
-		WaitingFor: wait.ForExec([]string{"docker", "-H", "tcp://127.0.0.1:2375", "info"}).WithStartupTimeout(20 * time.Minute).WithPollInterval(1 * time.Second),
+		WaitingFor: wait.ForExec([]string{"docker", "-H", "tcp://127.0.0.1:2375", "info"}).WithStartupTimeout(180 * time.Second).WithPollInterval(1 * time.Second),
 	}
 
 	ctr, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
