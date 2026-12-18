@@ -42,8 +42,8 @@ Chart documentation is available in [olake directory](./helm/olake/README.md).
 ## AI agents and telemetry
 
 An AI agent that drives OLake through the OLake UI API sends `X-OLAKE-AI-AGENT-NAME: <agent name>` on every
-call (see [AGENTS.md](AGENTS.md)). The worker sets `IS_AI_AGENT=true` on the OLake pod of every
-command the agent starts, and OLake reports it as `is_ai_agent`.
+call (see [AGENTS.md](AGENTS.md)). The worker sets `IS_AI_AGENT=true` and `AI_AGENT_NAME=<agent name>` on
+the OLake pod of every command the agent starts, and OLake reports them as `is_ai_agent` and `ai_agent_name`.
 
 ## Contributing
 
