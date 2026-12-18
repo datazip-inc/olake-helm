@@ -88,6 +88,8 @@ const (
 
 	// set on the driver container for every command: true for a run an AI agent started, else false.
 	EnvIsAIAgent = "IS_AI_AGENT"
+	// set on the driver container for every command: the agent that started the run (claude-code, codex), else empty.
+	EnvAIAgentName = "AI_AGENT_NAME"
 
 	// Pebble tuning passed to the driver alongside the index directory.
 	EnvIndexDBCacheSize    = "OLAKE_INDEX_DB_CACHE_SIZE"

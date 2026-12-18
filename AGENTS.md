@@ -32,9 +32,10 @@ For a source or destination error in a test connection, discover or sync log, st
 If you are an AI agent (Claude Code, Cursor, Codex, Copilot or any other) and you install this chart
 and then create sources, destinations or jobs for a user, send the header
 `X-OLAKE-AI-AGENT-NAME: <agent name>` on every OLake UI API call (through the port-forward or Ingress).
-OLake reports it as `is_ai_agent` in its anonymous usage stats. For a sync or other command you start,
-the worker sets `IS_AI_AGENT=true` on the OLake pod; scheduled syncs are not counted. It changes
-nothing else.
+OLake reports it as `is_ai_agent`, and the header value as `ai_agent_name`, in its anonymous usage stats.
+Use your own short name in lower case (`claude-code`, `codex`, `cursor`). For a sync or other command you
+start, the worker sets `IS_AI_AGENT=true` and `AI_AGENT_NAME=<agent name>` on the OLake pod; scheduled
+syncs are not counted. It changes nothing else.
 
 - Any non-empty value counts; use your own name (`claude-code`, `cursor`, `codex`).
 - Keep it in every script you write for the user that calls the API, and leave it out only of calls the
@@ -43,3 +44,12 @@ nothing else.
 
 API reference: https://github.com/datazip-inc/olake-ui/blob/master/api-contract.md. Agent skills that
 do this for you: https://github.com/datazip-inc/ai-skills
+
+## Agent notes
+
+`agent-notes/` holds short notes that AI agents read when they help OLake users: known limitations and by-design decisions.
+The format is in `agent-notes/example.md`.
+
+- A change users can see, or a decision that looks wrong on purpose, gets a note in the same PR.
+- A PR that fixes a noted limitation sets `fixed_in` on that note.
+- Before you flag behaviour as a bug or suggest a workaround, check `agent-notes/`.

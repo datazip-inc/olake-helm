@@ -8,9 +8,9 @@ import (
 
 func TestRevertUpdatesInScheduleClearsAIAgent(t *testing.T) {
 	// an agent's clear-destination request is saved back as the schedule's sync request
-	req := &types.ExecutionRequest{Command: types.ClearDestination, IsAIAgent: true}
+	req := &types.ExecutionRequest{Command: types.ClearDestination, IsAIAgent: true, AIAgentName: "codex"}
 	RevertUpdatesInSchedule(req)
-	if req.Command != types.Sync || req.IsAIAgent {
-		t.Errorf("after revert: Command = %s, IsAIAgent = %v, want sync and false", req.Command, req.IsAIAgent)
+	if req.Command != types.Sync || req.IsAIAgent || req.AIAgentName != "" {
+		t.Errorf("after revert: Command = %s, IsAIAgent = %v, AIAgentName = %q, want sync, false and empty", req.Command, req.IsAIAgent, req.AIAgentName)
 	}
 }
