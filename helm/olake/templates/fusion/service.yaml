@@ -1,4 +1,4 @@
-{{- if .Values.fusion.enabled }}
+{{- if eq (include "olake.fusionEnabled" .) "true" }}
 ---
 apiVersion: v1
 kind: Service

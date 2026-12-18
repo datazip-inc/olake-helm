@@ -32,6 +32,9 @@ type ExecutionRequest struct {
 	// IsAIAgent marks work an AI agent started, set by olake-ui from the job or
 	// the API request; telemetry forwards it as is_ai_agent.
 	IsAIAgent bool `json:"is_ai_agent,omitempty"`
+	// AIAgentName names the agent that started the work (claude-code, codex),
+	// set by olake-ui with IsAIAgent; telemetry forwards it as ai_agent_name.
+	AIAgentName string `json:"ai_agent_name,omitempty"`
 
 	// k8s specific fields
 	HeartbeatFunc func(context.Context, ...interface{}) `json:"-"`

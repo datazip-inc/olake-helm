@@ -28,3 +28,28 @@ func TestPayloadIsAIAgent(t *testing.T) {
 		}
 	}
 }
+
+func TestPayloadAIAgentName(t *testing.T) {
+	for _, name := range []string{"codex", ""} {
+		payload := TelemetryPayload{JobID: 1, IsAIAgent: name != "", AIAgentName: name}
+		j, err := payload.JSON()
+		if err != nil {
+			t.Fatalf("JSON() error: %s", err)
+		}
+		var file map[string]any
+		if err := json.Unmarshal([]byte(j), &file); err != nil {
+			t.Fatalf("telemetry.json is not JSON: %s", err)
+		}
+		got, ok := file["ai_agent_name"]
+		// set only for agent work, so the CLI's own AI_AGENT_NAME default stays for the rest
+		if name == "" && ok {
+			t.Errorf("telemetry.json has ai_agent_name = %v for work no agent started", got)
+		}
+		if name != "" && got != name {
+			t.Errorf("telemetry.json ai_agent_name = %v, want %s", got, name)
+		}
+		if name != "" && payload.Properties()["ai_agent_name"] != name {
+			t.Errorf("Properties() ai_agent_name = %v, want %s", payload.Properties()["ai_agent_name"], name)
+		}
+	}
+}
