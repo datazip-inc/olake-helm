@@ -60,7 +60,12 @@ const (
 	startOLakeUICmd = `
         cd /mnt/ui && 
         mkdir -p /mnt/olake-data && 
-        docker compose -f docker-compose-v1.yml -f /mnt/worker/tests/docker-compose.ci.yml up -d && 
+        { docker compose -f docker-compose-v1.yml -f /mnt/worker/tests/docker-compose.ci.yml up -d || {
+            for c in $(docker ps -a --filter status=exited --format '{{.Names}}'); do
+                echo "==> logs of exited container $c" && docker logs --tail 100 "$c" 2>&1
+            done
+            exit 1
+        }; } &&
         for i in $(seq 1 60); do
             if curl -f http://localhost:8000/health 2>/dev/null || curl -f http://localhost:8000 2>/dev/null; then
                 echo "OLake UI ready."
