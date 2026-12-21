@@ -23,9 +23,9 @@ import (
 	"github.com/datazip-inc/olake-helm/worker/utils/logger"
 )
 
-// indexVolume is the resolved index volume for a single pod: which claim to
+// IndexVolume is the resolved index volume for a single pod: which claim to
 // mount, where, and the Pebble tuning the connector needs alongside it.
-type indexVolume struct {
+type IndexVolume struct {
 	claimName    string
 	mountPath    string
 	cacheSizeMB  int
@@ -46,11 +46,11 @@ func (k *KubernetesExecutor) resolveIndexStorage(jobID int) IndexStorageConfig {
 	return resolved
 }
 
-// ensureIndexVolume resolves the index storage config for a job and makes sure
+// EnsureIndexVolume resolves the index storage config for a job and makes sure
 // the backing claim exists. It returns nil when the job gets no index volume:
 // short-lived operations (spec, check, discover) never carry one, and neither
 // does a job that did not ask for one.
-func (k *KubernetesExecutor) ensureIndexVolume(ctx context.Context, jobID int, operation types.Command, indexRequired bool, heartbeat func(context.Context, ...interface{})) (*indexVolume, error) {
+func (k *KubernetesExecutor) EnsureIndexVolume(ctx context.Context, jobID int, operation types.Command, indexRequired bool, heartbeat func(context.Context, ...interface{})) (*IndexVolume, error) {
 	// Only sync and clear-destination touch the Iceberg index.
 	if !utils.IsAsyncCommand(operation) || !indexRequired {
 		return nil, nil
@@ -73,7 +73,7 @@ func (k *KubernetesExecutor) ensureIndexVolume(ctx context.Context, jobID int, o
 		return nil, err
 	}
 
-	return &indexVolume{
+	return &IndexVolume{
 		claimName:    claimName,
 		mountPath:    cfg.MountPath,
 		cacheSizeMB:  cfg.CacheSizeMB,
