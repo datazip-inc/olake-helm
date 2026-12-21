@@ -30,3 +30,19 @@ jobs:
           install-mode: goinstall
           working-directory: ./worker
           args: --out-format=colored-line-number --timeout=10m
+
+  test:
+    name: unit tests
+    runs-on: ubuntu-latest
+    env:
+      TELEMETRY_DISABLED: "true"
+    steps:
+      - uses: actions/checkout@v3
+      - uses: actions/setup-go@v3
+        with:
+          check-latest: "true"
+          go-version-file: "worker/go.mod"
+      - name: Run unit tests
+        working-directory: ./worker
+        # TestDinDIntegration needs Docker-in-Docker and runs in integration-test.yml after approval.
+        run: go test -race -count=1 -skip TestDinDIntegration ./...
