@@ -1,6 +1,6 @@
 # Contributing to the OLake Helm Chart
 
-Thanks for helping improve the chart. This guide covers how we branch, write commits, open pull requests and document chart values.
+Thanks for helping improve the chart and the worker. This guide covers how we branch, write commits, open pull requests, document chart values and test the worker.
 
 For changes to OLake itself, see the [OLake Go repository](https://github.com/datazip-inc/olake-go). For documentation on olake.io, see [olake-docs](https://github.com/datazip-inc/olake-docs).
 
@@ -8,6 +8,7 @@ For changes to OLake itself, see the [OLake Go repository](https://github.com/da
 
 - [Helm](https://helm.sh/docs/intro/install/) 3 or later
 - `make`, `git`, `curl` and `tar`
+- For the worker: Go at the version in `worker/go.mod`, Docker, and [golangci-lint](https://golangci-lint.run/)
 
 `helm-docs` is downloaded automatically when needed (see [Chart values and documentation](#chart-values-and-documentation)).
 
@@ -121,3 +122,22 @@ helm template olake helm/olake -f my-values.yaml
 `make test` needs the [helm-unittest](https://github.com/helm-unittest/helm-unittest) plugin (`helm plugin install https://github.com/helm-unittest/helm-unittest --version v1.1.2`, plus `--verify=false` on Helm 4). Tests live in `helm/olake/tests/`; add or update one when you change a template. CI runs both `make lint` and `make test`.
 
 For template or behavior changes, install the chart on a local cluster (kind, minikube or k3d) and describe what you checked in the pull request.
+
+## Worker changes
+
+The worker lives in `worker/`: a Temporal worker that runs OLake driver containers (Docker) or pods (Kubernetes) for olake-ui.
+Its layout, env vars and logs are described in [`worker/README.md`](./worker/README.md).
+
+Before opening a pull request that touches `worker/`:
+
+```bash
+cd worker
+go build ./...
+go test -skip TestDinDIntegration ./...   # unit tests; plain ./... also starts the integration test
+golangci-lint run ./...
+```
+
+The Docker-in-Docker integration test (`go test -v ./tests -timeout 0 -run TestDinDIntegration`) runs in CI after a maintainer approves it.
+
+A worker change that adds a workflow, an activity or a field in `types.ExecutionRequest` needs a matching change in [olake-ui](https://github.com/datazip-inc/olake-ui), which starts the workflows and duplicates the payload types.
+Describe both pull requests under "Related PR's" in the template.

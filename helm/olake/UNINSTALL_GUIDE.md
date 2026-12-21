@@ -26,6 +26,8 @@ kubectl delete namespace olake
 - PersistentVolumeClaims
 - StorageClass
 
+PVCs created by StatefulSets (PostgreSQL, MinIO, Elasticsearch) and the per-job index PVCs `olake-index-<JobID>` created by the worker are not removed by `helm uninstall` either; deleting the namespace removes them, but the cluster-scoped StorageClass, ClusterRole and ClusterRoleBinding stay.
+
 ## Complete Uninstall Script
 
 The recommended way to completely remove OLake is to use the provided uninstallation script.
@@ -243,10 +245,10 @@ If you want to preserve your data for future reinstallation:
 
 2. **Backup PVC Data** (before uninstalling):
    ```bash
-   # For PostgreSQL data
-   kubectl exec -n olake postgresql-0 -- pg_dump -U temporal > backup.sql
+   # For PostgreSQL data (all databases: OLake in `postgres`, Temporal in `temporal` and `temporal_visibility`, Fusion in `fusion`)
+   kubectl exec -n olake postgresql-0 -- pg_dumpall -U temporal > backup.sql
    
-   # For shared storage
+   # For shared storage (NFS mode with the built-in NFS server)
    kubectl cp olake/olake-nfs-server-0:/export ./backup-storage
    ```
 
@@ -285,7 +287,7 @@ If you kept PVCs during uninstall, the new installation will try to use them.
 ## Support
 
 For issues or questions:
-- [GitHub Issues](https://github.com/datazip-inc/olake-ui/issues)
+- [GitHub Issues](https://github.com/datazip-inc/olake-helm/issues)
 - [Slack Community](https://olake.io/slack/)
 - [Documentation](https://olake.io/docs)
 
