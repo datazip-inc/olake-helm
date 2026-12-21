@@ -5,12 +5,14 @@ on:
       - master
     paths:
       - 'worker/**'
+      - '!worker/**/*.md'
       - '.github/workflows/integration-test.yml'
   pull_request:
     branches:
       - '*'
     paths:
       - 'worker/**'
+      - '!worker/**/*.md'
       - '.github/workflows/integration-test.yml'
 
 permissions:
