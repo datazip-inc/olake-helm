@@ -18,8 +18,8 @@ import (
 )
 
 const (
-	DefaultQPS   = 50  // DefaultQPS defines the maximum queries per second allowed to the Kubernetes API server
-	DefaultBurst = 100 // DefaultBurst defines the maximum number of requests allowed in a burst to the Kubernetes API server
+	DefaultQPS   = 200 // DefaultQPS defines the maximum queries per second allowed to the Kubernetes API server
+	DefaultBurst = 400 // DefaultBurst defines the maximum number of requests allowed in a burst to the Kubernetes API server
 )
 
 type KubernetesExecutor struct {
@@ -134,7 +134,7 @@ func (k *KubernetesExecutor) Execute(ctx context.Context, req *types.ExecutionRe
 	imageName := utils.GetDockerImageName(req.ConnectorType, req.Version)
 
 	// Provision the per-job index volume before the pod that mounts it.
-	indexVolume, err := k.ensureIndexVolume(ctx, req.JobID, req.Command, req.IndexRequired, req.HeartbeatFunc)
+	indexVolume, err := k.EnsureIndexVolume(ctx, req.JobID, req.Command, req.IndexRequired, req.HeartbeatFunc)
 	if err != nil {
 		log.Error("failed to prepare index volume", "jobID", req.JobID, "command", req.Command, "error", err)
 		return "", err
