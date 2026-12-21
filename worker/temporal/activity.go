@@ -81,6 +81,12 @@ func (a *Activity) SyncActivity(ctx context.Context, req *types.ExecutionRequest
 	activity.RecordHeartbeat(ctx, "executing sync for job %d", req.JobID)
 	req.HeartbeatFunc = activity.RecordHeartbeat
 
+	// an agent's run copied the flag from the schedule's sync input: take it off the schedule,
+	// in case olake-ui could not
+	if req.IsAIAgent {
+		a.clearAgentSyncFlag(ctx, req)
+	}
+
 	// Update the configs with latest
 	jobDetails, err := a.db.GetJobData(ctx, req.JobID)
 	if err != nil {
@@ -182,6 +188,11 @@ func (a *Activity) PostSyncActivity(ctx context.Context, req *types.ExecutionReq
 
 	log := logger.Log(ctx)
 	log.Debug("cleaning up sync for job", "jobID", req.JobID)
+
+	// again here, as SyncActivity may not have run or may have failed to clear it
+	if req.IsAIAgent {
+		a.clearAgentSyncFlag(ctx, req)
+	}
 
 	jobDetails, err := a.db.GetJobData(ctx, req.JobID)
 	if err != nil {
