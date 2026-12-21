@@ -1,11 +1,21 @@
-name: Go Build and Lint
+name: Go Build, Lint and Test
 on:
   push:
     branches:
       - "master"
+    paths:
+      - "worker/**/*.go"
+      - "worker/go.mod"
+      - "worker/go.sum"
+      - ".github/workflows/golang-ci.yml"
   pull_request:
     branches:
       - "*"
+    paths:
+      - "worker/**/*.go"
+      - "worker/go.mod"
+      - "worker/go.sum"
+      - ".github/workflows/golang-ci.yml"
   workflow_dispatch:
     inputs:
       logLevel:
