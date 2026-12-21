@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/datazip-inc/olake-helm/worker/constants"
 	"github.com/datazip-inc/olake-helm/worker/types"
 	"github.com/datazip-inc/olake-helm/worker/utils"
 	"github.com/datazip-inc/olake-helm/worker/utils/logger"
@@ -11,15 +12,6 @@ import (
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/converter"
 	"go.temporal.io/sdk/temporal"
-)
-
-const (
-	// agentSyncPauseNote is the pause note olake-ui sets on a job's schedule while an agent sync
-	// starts, with the agent flag on the schedule's sync input. It matches olake-ui's
-	// temporal.AgentSyncPauseNote.
-	agentSyncPauseNote = "agent sync starting"
-	// agentSyncStartedNote replaces agentSyncPauseNote when the pause is lifted, as in olake-ui.
-	agentSyncStartedNote = "agent sync started"
 )
 
 // clearAgentSyncFlag clears the agent flag from the job's schedule and lifts the agent sync's pause.
@@ -51,9 +43,9 @@ func (a *Activity) clearAgentSyncFlag(ctx context.Context, req *types.ExecutionR
 // a clear destination's input keeps its flag. It reports whether the schedule changed.
 func endAgentSync(schedule *client.Schedule) bool {
 	changed := clearAgentFlag(schedule.Action)
-	if schedule.State != nil && schedule.State.Paused && schedule.State.Note == agentSyncPauseNote {
+	if schedule.State != nil && schedule.State.Paused && schedule.State.Note == constants.AgentSyncPauseNote {
 		schedule.State.Paused = false
-		schedule.State.Note = agentSyncStartedNote
+		schedule.State.Note = constants.AgentSyncStartedNote
 		changed = true
 	}
 	return changed
