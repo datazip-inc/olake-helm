@@ -35,12 +35,16 @@ and then create sources, destinations or jobs for a user, send the header
 OLake reports it as `is_ai_agent`, and the header value as `ai_agent_name`, in its anonymous usage stats.
 Use your own short name in lower case (`claude-code`, `codex`, `cursor`). For a sync or other command you
 start, the worker sets `IS_AI_AGENT=true` and `AI_AGENT_NAME=<agent name>` on the OLake pod; scheduled
-syncs are not counted. It changes nothing else.
+syncs are not counted.
+
+Apart from the usage stats, the header changes only what a sync call returns. If the job already has a
+run going, the call returns a 500 with `a sync is already running`; without the header it returns a 200.
+Neither starts a second run. All the errors are under Job Sync in the API reference below.
 
 - Any non-empty value counts; use your own name (`claude-code`, `cursor`, `codex`).
 - Keep it in every script you write for the user that calls the API, and leave it out only of calls the
   user writes without you.
-- It has no effect when telemetry is turned off.
+- When telemetry is turned off, nothing is reported; sync calls still answer as above.
 
 API reference: https://github.com/datazip-inc/olake-ui/blob/master/api-contract.md. Agent skills that
 do this for you: https://github.com/datazip-inc/ai-skills
