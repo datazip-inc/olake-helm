@@ -9,7 +9,7 @@
 
 # OLake Helm Chart
 
-![Version: 0.0.40](https://img.shields.io/badge/Version-0.0.40-informational?style=flat-square)  ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)  ![AppVersion: 0.3.11](https://img.shields.io/badge/AppVersion-0.3.11-informational?style=flat-square)
+![Version: 0.0.41](https://img.shields.io/badge/Version-0.0.41-informational?style=flat-square)  ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)  ![AppVersion: 0.3.11](https://img.shields.io/badge/AppVersion-0.3.11-informational?style=flat-square)
 
 A Helm chart for OLake UI - Fastest open-source tool for replicating Databases to Apache Iceberg or Data Lakehouse
 
@@ -118,6 +118,7 @@ Configurations for the Temporal worker service that executes ingestion jobs, pod
 | `olakeWorker.nodeSelector` | `object` | `{}` | Pod scheduling constraints |
 | `olakeWorker.podAnnotations` | `object` | `{}` | Additional pod annotations |
 | `olakeWorker.podLabels` | `object` | `{}` | Additional pod labels |
+| `olakeWorker.rbac.extraRules` | `list` | `[]` | Extra rules appended to the OLake Worker Role. Kubernetes adds rules up, so these can only grant more. With `useStandardResources: false` the Role is a pre-install hook, so `helm upgrade` does not apply changes to this list. Example (let a platform remove the index volumes of deleted jobs):   extraRules:     - apiGroups: [""]       resources: ["persistentvolumeclaims"]       verbs: ["list", "delete"] |
 | `olakeWorker.resources` | `object` | `{}` | OLake Worker resource requirements (optional overrides) Sizes the worker controller pod only. For sync pods, use `global.jobProfiles.<JobID>.resources`. Defaults: requests: memory=256Mi, cpu=250m (no limits by default) Example customizations:   resources:     requests:       memory: "512Mi"       cpu: "500m"     limits:       memory: "1Gi"       cpu: "1000m" |
 | `olakeWorker.securityContext` | `object` | `{}` | Olake Worker security context Example customizations: securityContext:   runAsNonRoot: true   runAsUser: 1000   runAsGroup: 1000   fsGroup: 1000 |
 | `olakeWorker.serviceAccount` | `object` | `{"annotations":{},"name":""}` | Service Account configuration for Kubernetes API access |
