@@ -56,3 +56,19 @@ tests:
               verbs: ["list"]
     asserts:
       - failedTemplate: {}
+
+  # `helm upgrade --reuse-values` from a chart without olakeWorker.rbac renders like this.
+  - it: keeps the default rules when olakeWorker.rbac is missing
+    documentIndex: 0
+    set:
+      olakeWorker:
+        rbac: null
+    asserts:
+      - isKind:
+          of: Role
+      - equal:
+          path: rules[-1]
+          value:
+            apiGroups: [""]
+            resources: ["persistentvolumeclaims"]
+            verbs: ["get", "create", "update"]
