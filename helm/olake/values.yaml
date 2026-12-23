@@ -464,7 +464,9 @@ olakeWorker:
 
   rbac:
     # -- Extra rules appended to the OLake Worker Role. Kubernetes adds rules up, so these can
-    # only grant more. Example (let a platform remove the index volumes of deleted jobs):
+    # only grant more. With `useStandardResources: false` the Role is a pre-install hook, so
+    # `helm upgrade` does not apply changes to this list.
+    # Example (let a platform remove the index volumes of deleted jobs):
     #   extraRules:
     #     - apiGroups: [""]
     #       resources: ["persistentvolumeclaims"]
