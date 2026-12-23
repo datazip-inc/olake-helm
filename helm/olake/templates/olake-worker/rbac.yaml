@@ -45,7 +45,7 @@ rules:
 - apiGroups: [""]
   resources: ["persistentvolumeclaims"]
   verbs: ["get", "create", "update"]
-{{- with .Values.olakeWorker.rbac.extraRules }}
+{{- with (.Values.olakeWorker.rbac | default dict).extraRules }}
 # Extra rules from olakeWorker.rbac.extraRules
 {{ toYaml . }}
 {{- end }}
