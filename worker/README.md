@@ -47,8 +47,7 @@ The worker exits at startup with `missing required environment variables: [...]`
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `TEMPORAL_ADDRESS` | `temporal:7233` | Temporal frontend |
-| `TEMPORAL_NAMESPACE` | `default` | Temporal namespace |
-| `TEMPORAL_EXTERNAL`, `TEMPORAL_API_KEY`, `TEMPORAL_ENABLE_TLS`, `TEMPORAL_TASK_QUEUE` | unset | External Temporal (Temporal Cloud); `TEMPORAL_TASK_QUEUE` is read only when `TEMPORAL_EXTERNAL=true` |
+| `TEMPORAL_EXTERNAL`, `TEMPORAL_API_KEY`, `TEMPORAL_ENABLE_TLS`, `TEMPORAL_NAMESPACE`, `TEMPORAL_TASK_QUEUE` | unset | External Temporal (Temporal Cloud); `TEMPORAL_NAMESPACE` and `TEMPORAL_TASK_QUEUE` are read only when `TEMPORAL_EXTERNAL=true`, otherwise the namespace is `default` |
 | `TEMPORAL_RETENTION_PERIOD` | `168h` | Workflow history retention |
 | `POSTGRES_DB` | unset | Full Postgres URL; when set, the `DB_*` variables are not needed |
 | `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_SSLMODE` | `postgresql`, `5432`, `temporal`, `temporal`, `postgres`, `disable` | olake-ui database |
@@ -67,6 +66,7 @@ The worker exits at startup with `missing required environment variables: [...]`
 | `TELEMETRY_DISABLED` | `false` | Turns off anonymous usage stats |
 | `JOB_SERVICE_ACCOUNT_NAME`, `POD_SECURITY_CONTEXT`, `OLAKE_JOB_POD_ANNOTATIONS`, `OLAKE_JOB_POD_LABELS`, `OLAKE_JOB_VOLUMES`, `OLAKE_JOB_VOLUME_MOUNTS` | unset | Kubernetes driver pod settings, set by the chart |
 | `OLAKE_JOB_BIND_MOUNTS` | unset | Docker: extra `host:container` bind mounts for driver containers |
+| `OLAKE_INDEX_DB_CACHE_SIZE`, `OLAKE_INDEX_DB_MAX_OPEN_FILES` | `512`, `1000` | Docker: index DB block cache size in MB and maximum open files, passed to driver containers |
 
 On Kubernetes the chart sets these from `values.yaml` through the ConfigMap `olake-workers-config` (`helm/olake/templates/olake-worker/configmap.yaml`).
 In Docker mode the worker passes its own env to driver containers, except the variables in `ignoredWorkerEnv` (`utils/utils.go`).
@@ -108,26 +108,13 @@ docker compose -f docker-compose-v1.yml -f compose.override.yml up -d temporal-w
 
 **Kubernetes:** load the image into the cluster (`kind load docker-image olakego/ui-worker:<local-tag>`), set `olakeWorker.image.tag: <local-tag>` and `olakeWorker.image.pullPolicy: IfNotPresent` in a values overlay, and run `helm upgrade`.
 
-### DevSpace
-
-[DevSpace](https://www.devspace.sh/docs/getting-started/installation) runs the worker from your local code inside a cluster (minikube, kind or remote), configured in `devspace.yaml`.
-Run from this directory:
-
-```bash
-kubectl create namespace olake      # first time only
-devspace use namespace olake
-devspace dev
-```
-
-`devspace dev` installs `../helm/olake` with its `values.yaml`, replaces the worker container with a Go dev container that syncs this folder, and forwards the olake-ui port to http://localhost:8000.
-In the dev container's terminal, start the worker with `go run main.go`, then create and run jobs from the UI.
-Run `devspace purge` to remove the deployment.
-
 ## Logs
 
 - Worker process: stdout.
-- Per task: `<task dir>/logs/worker.log` (JSON lines). The driver writes `<task dir>/logs/sync_<time>/olake.log`.
-- Task dir: `/tmp/olake-config/<dir>` in Docker (`./olake-data/<dir>` on the olake-ui host), `/data/olake-jobs/<dir>` on Kubernetes.
+- Per task, NFS mode (deprecated) and Docker with local storage: `<task dir>/logs/worker.log` (JSON lines). The driver writes `<task dir>/logs/sync_<time>/olake.log`.
+- Per task, S3 mode: logs are uploaded in chunks under `s3://<bucket>/[<prefix>/]<dir>/logs/`.
+  The worker's chunks are `worker/worker-<n>-<timestamp>-seq<n>.log` and the driver's are `sync_<time>/connector-<n>-<timestamp>-seq<n>.log`.
+- Task dir (local or NFS storage): `/tmp/olake-config/<dir>` in Docker (`./olake-data/<dir>` on the olake-ui host), `/data/olake-jobs/<dir>` on Kubernetes.
   `<dir>` is the sha256 of the workflow ID for sync and clear-destination, the workflow ID otherwise.
 - Health: `/health`, `/ready` and `/metrics` on port 8090, Kubernetes only.
 
