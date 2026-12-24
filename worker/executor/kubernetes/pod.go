@@ -268,7 +268,7 @@ func (k *KubernetesExecutor) cleanupPod(ctx context.Context, podName string) err
 
 // CreatePodSpec builds the connector pod. indexVolume is nil for operations that
 // carry no Pebble index (spec, check, discover) or when index storage is disabled.
-func (k *KubernetesExecutor) CreatePodSpec(req *types.ExecutionRequest, workDir, imageName string, indexVolume *indexVolume) *corev1.Pod {
+func (k *KubernetesExecutor) CreatePodSpec(req *types.ExecutionRequest, workDir, imageName string, indexVolume *IndexVolume) *corev1.Pod {
 	subDir := filepath.Base(workDir)
 
 	var volumeMounts []corev1.VolumeMount
@@ -378,6 +378,10 @@ func (k *KubernetesExecutor) CreatePodSpec(req *types.ExecutionRequest, workDir,
 						{
 							Name:  constants.EnvIsAIAgent,
 							Value: strconv.FormatBool(req.IsAIAgent),
+						},
+						{
+							Name:  constants.EnvAIAgentName,
+							Value: req.AIAgentName,
 						},
 					},
 					EnvFrom: envFrom,

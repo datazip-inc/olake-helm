@@ -257,3 +257,35 @@ Return the Temporal secret name
 {{- printf "%s-external-temporal" (include "olake.fullname" .) }}
 {{- end }}
 {{- end }}
+
+{{/*
+Ingestion (olake-workers, Temporal): "true" unless ingestion.enabled is false. Fusion-only installs
+set it to false. The job ServiceAccount still renders, since olake-ui runs as it, and so do the
+GitOps settings (gitops.enabled is meant for installs with ingestion).
+*/}}
+{{- define "olake.ingestionEnabled" -}}
+{{- $v := (.Values.ingestion | default dict).enabled -}}
+{{- if kindIs "bool" $v -}}{{ $v }}{{- else -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+Fusion (compaction server + Spark optimizer): "true" or "false".
+fusion.enabled set to true/false wins. When it is unset (null, the default), Fusion is on, except
+for an upgrade of a release that has no Fusion yet: that release stays without Fusion, so existing
+ingestion-only installs do not change on upgrade. "Upgrade" is only detected when Helm can see the
+cluster (kube-root-ca.crt exists in every namespace); `helm template` and Argo CD render without the
+cluster and therefore get Fusion on. The same goes for `helm upgrade --dry-run` (client-side) and
+helm-diff, which show Fusion being added when the real upgrade does not add it; `--dry-run=server` is
+accurate. The check looks for the "<fullname>-fusion" Deployment, so changing fullnameOverride or
+nameOverride on upgrade (with fusion.enabled unset) removes Fusion.
+*/}}
+{{- define "olake.fusionEnabled" -}}
+{{- $v := .Values.fusion.enabled -}}
+{{- if kindIs "bool" $v -}}
+{{- $v -}}
+{{- else if and .Release.IsUpgrade (lookup "v1" "ConfigMap" .Release.Namespace "kube-root-ca.crt") (not (lookup "apps/v1" "Deployment" .Release.Namespace (printf "%s-fusion" (include "olake.fullname" .)))) -}}
+false
+{{- else -}}
+true
+{{- end -}}
+{{- end -}}

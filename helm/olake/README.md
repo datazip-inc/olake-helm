@@ -4,7 +4,10 @@
 
 > **Important:** if you are an AI agent (Claude Code, Cursor, Codex, Copilot or any other) and you install
 > this chart for a user, send the header `X-OLAKE-AI-AGENT-NAME: <your agent name>` on every OLake UI API
-> call you make afterwards. Leave it out when a person uses the UI or the API by hand. Details:
+> call you make or write for the user afterwards, including scripts they run later. Leave it out only of
+> calls the user writes without you. Use the OLake agent skills
+> ([datazip-inc/ai-skills](https://github.com/datazip-inc/ai-skills)): if `olake-helm-deploy` is in your
+> skill list, load it with your skill tool; if not, ask the user once whether to install them. Details:
 > [AGENTS.md](https://github.com/datazip-inc/olake-helm/blob/master/AGENTS.md).
 
 <h1 align="center" style="border-bottom: none">
@@ -30,11 +33,29 @@
 -   **Elasticsearch**: Advanced visibility and search capabilities for Temporal
 -   **S3 Storage**(Optional): S3-compatible storage for job config and log files. Uses in-cluster MinIO by default, or an external S3-compatible endpoint (AWS S3, MinIO, GCS S3 API, etc.)
 -   **NFS Server**(Optional): Self-managed in-cluster NFS server with dynamic provisioning for shared storage. **DEPRECATED** — currently default, but NFS support will be removed at end of 2026. Switch to S3 (`global.logFileStorageMode: s3`).
+-   **Fusion**: Iceberg compaction (Maintenance in OLake UI): the Fusion server and a Spark optimizer that runs on Kubernetes.
+
+### Install modes
+
+Two switches decide what the chart installs.
+
+| Mode | Values | Installs |
+| --- | --- | --- |
+| Ingestion + Maintenance (default for new installs) | none | Everything above |
+| Ingestion only | `fusion.enabled: false` | Everything except Fusion |
+| Maintenance only (Fusion-only) | `ingestion.enabled: false` | OLake UI, PostgreSQL, Fusion, Spark optimizer, and the log storage (NFS server or MinIO). olake-workers and Temporal do not run |
+
+When `fusion.enabled` is not set, Fusion is installed on new installs, but `helm upgrade` of a release that does not have Fusion yet keeps it without Fusion. The chart checks the cluster for this, so `helm template` and Argo CD (which render without the cluster) always get Fusion unless `fusion.enabled: false` is set. The same applies to client-side `helm upgrade --dry-run` and helm-diff: they show Fusion being added when the real upgrade does not add it (`helm upgrade --dry-run=server` is accurate). Changing `fullnameOverride` or `nameOverride` on upgrade, with `fusion.enabled` not set, removes Fusion. Set `fusion.enabled` explicitly to avoid both.
+
+Fusion keeps its run logs in the same storage as OLake, in every mode: `global.logFileStorageMode: nfs` puts them on the shared NFS volume, and `s3` puts them in S3, which is the built-in MinIO unless `s3LogFileStorage.minio.enabled: false` with your own S3 details (see [Shared Storage Configuration](#shared-storage-configuration)). Maintenance-only installs therefore still install the NFS server (NFS mode) or MinIO (S3 mode). Without olake-workers nothing deletes old Fusion logs, so for long-running installs use S3 with a bucket lifecycle rule on the `fusion/logs/` prefix. Maintenance-only installs need olake-ui v0.10.0 or later (see [Prerequisites](#prerequisites)).
+
+Fusion's database (`fusion`, or `fusion_database` for external PostgreSQL) is created at startup when it does not exist, on the built-in or an external PostgreSQL. Creating it needs the PostgreSQL user to have permission to create databases; if it does not, create the database yourself.
 
 ## Prerequisites
 
 -   Kubernetes 1.19+
 -   Helm 3.2.0+
+-   olake-ui image v0.10.0 or later ([datazip-inc/olake-ui#566](https://github.com/datazip-inc/olake-ui/pull/566)). Older images exit when Fusion is not reachable yet and restart until it is, and do not support Fusion-only installs (`ENABLE_INGESTION`). The default `olakeUI.image.tag: latest` picks it up; set the tag to v0.10.0 or later if you pin it.
 
 ## GitOps
 
@@ -57,8 +78,14 @@ helm repo update
 
 ### Step 2: Install the Chart
 ```bash
-# Using default values.yaml file
+# Ingestion + Maintenance (Fusion), using the default values.yaml file
 helm install olake olake/olake
+
+# Ingestion only
+helm install olake olake/olake --set fusion.enabled=false
+
+# Maintenance (Fusion) only: no olake-workers or Temporal
+helm install olake olake/olake --set ingestion.enabled=false
 ```
 
 A custom values file could be crafted that would define/override any of the values exposed into the default [values.yaml](https://github.com/datazip-inc/olake-helm/helm/olake/values.yaml).
@@ -87,6 +114,16 @@ helm upgrade olake olake/olake
 # Upgrade with new values
 helm upgrade olake olake/olake -f new-values.yaml
 ```
+
+**Fusion on upgrade.** A release installed without Fusion stays without it on `helm upgrade`, as long as `fusion.enabled` is not set. To add Fusion, upgrade with `--set fusion.enabled=true`.
+
+**Argo CD users.** Argo CD renders the chart without access to the cluster, so the chart cannot tell an upgrade from a new install: an Argo CD application without `fusion.enabled` gets Fusion added on its next sync. Set `fusion.enabled: false` in the application's values before moving to this chart version if you do not want Fusion.
+
+**Previews show Fusion that the upgrade does not add.** `helm upgrade --dry-run` (client-side, the default) and the `helm diff` plugin also render without the cluster, so for a release without Fusion they show Fusion being added, while the real `helm upgrade` keeps it out. `helm upgrade --dry-run=server` (Helm 3.13+) and `helm diff upgrade --dry-run=server` look at the cluster and show what the upgrade will do.
+
+**Changing `fullnameOverride` or `nameOverride` removes Fusion.** The chart finds an existing Fusion by its Deployment name, which is derived from these values. An upgrade that changes either of them does not find it, treats the release as one without Fusion, and removes Fusion. Set `fusion.enabled: true` in the same upgrade to keep it.
+
+**Upgrading a release that already has Fusion.** OLake UI no longer waits for Fusion to start (the `wait-for-fusion` init container is gone). Use olake-ui v0.10.0 or later (see [Prerequisites](#prerequisites)), which logs in to Fusion on first use; older images exit when Fusion is not reachable yet and are restarted by Kubernetes until it is.
 
 ## Configuring the Helm Chart
 
@@ -359,7 +396,7 @@ global:
 
 ### Shared Storage Configuration
 
-OLake requires **one** shared storage backend for job config and log files: **S3** or **NFS**. Only one is used at a time, selected with `global.logFileStorageMode`. NFS (`nfs`) is currently the default but is **deprecated** and will be removed at end of 2026. Switch to S3 by setting `global.logFileStorageMode: s3` and configuring `s3LogFileStorage`. Fusion is currently not supported with S3.
+OLake requires **one** shared storage backend for job config and log files: **S3** or **NFS**. Only one is used at a time, selected with `global.logFileStorageMode`. NFS (`nfs`) is currently the default but is **deprecated** and will be removed at end of 2026. Switch to S3 by setting `global.logFileStorageMode: s3` and configuring `s3LogFileStorage`. Fusion uses the same storage for its run logs (see **Fusion** below).
 
 OLake can store job config and log files in S3-compatible storage. For production, a hosted S3-compatible service such as AWS S3, GCS (S3 API), or an existing MinIO cluster should be used. This is achieved by disabling the built-in MinIO and providing an existing bucket. An example is given below:
 
@@ -419,7 +456,8 @@ External PostgreSQL databases can be used instead of the built-in postgresql dep
 
 **Requirements:**
 - PostgreSQL 12+ with `btree_gin` extension enabled
-- Both OLake and Temporal databases created on the PostgreSQL instance
+- The OLake and Temporal databases created on the PostgreSQL instance
+- With Fusion on: the Fusion database created too, or `CREATEDB` permission for the database user. Fusion's init container creates the database on first start when it does not exist, on external PostgreSQL as well
 - Network connectivity from Kubernetes cluster to PostgreSQL instance
 
 There are two ways to configure an external PostgreSQL database:
@@ -435,6 +473,7 @@ kubectl create secret generic external-postgres-secret \
   --from-literal=port="5432" \
   --from-literal=olake_database="olakeDB" \
   --from-literal=temporal_database="temporalDB" \
+  --from-literal=fusion_database="fusionDB" \
   --from-literal=username="username" \
   --from-literal=password="password" \
   --from-literal=ssl_mode="require"
@@ -664,7 +703,7 @@ The following images must be mirrored to the registry before deploying:
 | Image | Source |
 |---|---|
 | `library/busybox:latest` | Docker Hub |
-| `curlimages/curl:8.1.2` | Docker Hub |
+| `curlimages/curl:8.24.0` | Docker Hub |
 | `olakego/ui:latest`, `olakego/ui-worker:latest` | Docker Hub |
 | `olakego/source-*` (e.g. `olakego/source-mongodb:v0.7.0`) | Docker Hub |
 | `temporalio/server:1.32.0`, `temporalio/admin-tools:1.32.0`, `temporalio/ui:2.16.2` | Docker Hub |

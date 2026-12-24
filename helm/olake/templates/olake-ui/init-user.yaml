@@ -46,7 +46,7 @@ spec:
           echo "OLake UI is ready!"
       containers:
       - name: signup-init
-        image: "{{ include "olake.registryBase" . }}/curlimages/curl:latest"
+        image: "{{ include "olake.registryBase" . }}/curlimages/curl:8.24.0"
         imagePullPolicy: IfNotPresent
         env:
         {{- if .Values.olakeUI.initUser.existingSecret }}

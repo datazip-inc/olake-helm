@@ -9,7 +9,7 @@
 
 # OLake Helm Chart
 
-![Version: 0.0.38](https://img.shields.io/badge/Version-0.0.38-informational?style=flat-square)  ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)  ![AppVersion: 0.3.11](https://img.shields.io/badge/AppVersion-0.3.11-informational?style=flat-square)
+![Version: 0.0.41](https://img.shields.io/badge/Version-0.0.41-informational?style=flat-square)  ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)  ![AppVersion: 0.3.11](https://img.shields.io/badge/AppVersion-0.3.11-informational?style=flat-square)
 
 A Helm chart for OLake UI - Fastest open-source tool for replicating Databases to Apache Iceberg or Data Lakehouse
 
@@ -118,6 +118,7 @@ Configurations for the Temporal worker service that executes ingestion jobs, pod
 | `olakeWorker.nodeSelector` | `object` | `{}` | Pod scheduling constraints |
 | `olakeWorker.podAnnotations` | `object` | `{}` | Additional pod annotations |
 | `olakeWorker.podLabels` | `object` | `{}` | Additional pod labels |
+| `olakeWorker.rbac.extraRules` | `list` | `[]` | Extra rules appended to the OLake Worker Role. Kubernetes adds rules up, so these can only grant more. With `useStandardResources: false` the Role is a pre-install hook, so `helm upgrade` does not apply changes to this list. Example (let a platform remove the index volumes of deleted jobs):   extraRules:     - apiGroups: [""]       resources: ["persistentvolumeclaims"]       verbs: ["list", "delete"] |
 | `olakeWorker.resources` | `object` | `{}` | OLake Worker resource requirements (optional overrides) Sizes the worker controller pod only. For sync pods, use `global.jobProfiles.<JobID>.resources`. Defaults: requests: memory=256Mi, cpu=250m (no limits by default) Example customizations:   resources:     requests:       memory: "512Mi"       cpu: "500m"     limits:       memory: "1Gi"       cpu: "1000m" |
 | `olakeWorker.securityContext` | `object` | `{}` | Olake Worker security context Example customizations: securityContext:   runAsNonRoot: true   runAsUser: 1000   runAsGroup: 1000   fsGroup: 1000 |
 | `olakeWorker.serviceAccount` | `object` | `{"annotations":{},"name":""}` | Service Account configuration for Kubernetes API access |
@@ -182,7 +183,7 @@ Configurations for the underlying workflow orchestration engine (Temporal) and m
 | `postgresql.auth.postgresUser` | `string` | `"temporal"` | PostgreSQL super user name |
 | `postgresql.enabled` | `bool` | `true` | Enable internal PostgreSQL deployment Set to false to use an external PostgreSQL database |
 | `postgresql.external` | `object` | `{"existingSecret":"","properties":{"fusion_database":"","host":"","olake_database":"","password":"","port":5432,"ssl_mode":"disable","temporal_database":"","username":""},"secretKeys":{"fusion_database":"fusion_database","host":"host","olake_database":"olake_database","password":"password","port":"port","ssl_mode":"ssl_mode","temporal_database":"temporal_database","username":"username"}}` | External PostgreSQL configuration (used when enabled: false) Provide Kubernetes secret containing database credentials |
-| `postgresql.external.existingSecret` | `string` | `""` | Name of the Kubernetes secret containing external database credentials The secret must contain keys: host, port, database, username, password Example secret creation:   kubectl create secret generic my-postgres-secret \     --from-literal=host=my-postgres.example.com \     --from-literal=port=5432 \     --from-literal=olake_database=olake \     --from-literal=temporal_database=temporal \     --from-literal=username=olake_user \     --from-literal=password=my_secure_password \     --from-literal=ssl_mode=disable |
+| `postgresql.external.existingSecret` | `string` | `""` | Name of the Kubernetes secret containing external database credentials The secret must contain keys: host, port, olake_database, temporal_database, fusion_database, username, password, ssl_mode Example secret creation:   kubectl create secret generic my-postgres-secret \     --from-literal=host=my-postgres.example.com \     --from-literal=port=5432 \     --from-literal=olake_database=olake \     --from-literal=temporal_database=temporal \     --from-literal=fusion_database=fusion \     --from-literal=username=olake_user \     --from-literal=password=my_secure_password \     --from-literal=ssl_mode=disable |
 | `postgresql.external.properties` | `object` | `{"fusion_database":"","host":"","olake_database":"","password":"","port":5432,"ssl_mode":"disable","temporal_database":"","username":""}` | Explicit PostgreSQL properties (used if existingSecret is not set) |
 | `postgresql.external.secretKeys` | `object` | `{"fusion_database":"fusion_database","host":"host","olake_database":"olake_database","password":"password","port":"port","ssl_mode":"ssl_mode","temporal_database":"temporal_database","username":"username"}` | Map the keys from existing secret to the required fields |
 | `postgresql.image` | `object` | `{"pullPolicy":"Always","repository":"library/postgres","tag":"14-alpine"}` | PostgreSQL image configuration |
@@ -233,7 +234,7 @@ Settings for optional components including Fusion (Apache Amoro for Iceberg comp
 | `elasticsearch.securityContext` | `object` | `{"fsGroup":1000,"runAsGroup":1000,"runAsUser":1000}` | Elasticsearch security context |
 | `elasticsearch.tolerations` | `list` | `[]` | Tolerations for pod assignment |
 | `fusion.affinity` | `object` | `{}` |  |
-| `fusion.enabled` | `bool` | `false` | Enable Fusion (Amoro) components. Set to false to disable all Fusion resources. Fusion follows global.logFileStorageMode: in s3 mode it uploads each run's logs to s3LogFileStorage. NOTE: NFS mode is deprecated and will be removed end of 2026. |
+| `fusion.enabled` | `bool` | `nil` | Enable Fusion (Amoro) components: true or false. When left unset (null), Fusion is installed on new installs, while `helm upgrade` of a release that has no Fusion yet keeps it without Fusion. `helm template` and Argo CD cannot look at the cluster, so they get Fusion unless this is set to false. Fusion follows global.logFileStorageMode: in s3 mode it uploads each run's logs to s3LogFileStorage. NOTE: NFS mode is deprecated and will be removed end of 2026. |
 | `fusion.env` | `object` | `{}` | Environment variables for OLake Fusion Add custom environment variables here Example:   env:     CUSTOM_VAR: "value"     FEATURE_FLAG: "true" |
 | `fusion.image` | `object` | `{"pullPolicy":"Always","repository":"olakego/fusion","tag":"latest"}` | - Fusion (Amoro) container image |
 | `fusion.nodeSelector` | `object` | `{}` | - Pod scheduling constraints for the Fusion pod |
@@ -262,4 +263,5 @@ Miscellaneous and additional configuration parameters that do not belong to the 
 | `gitops.serviceAccount.annotations` | `object` | `{}` |  |
 | `gitops.serviceAccount.create` | `bool` | `true` | Create a dedicated olake-ui ServiceAccount when global.jobServiceAccount.create is false |
 | `gitops.serviceAccount.name` | `string` | `""` | ServiceAccount name. With create true it names the created one (default <fullname>-ui); with create false it is an existing ServiceAccount the GitOps Role binds to |
+| `ingestion.enabled` | `bool` | `true` | Run ingestion (sources, destinations, jobs). Set to false for a Fusion-only install: OLake UI, Fusion, the Spark optimizer, Postgres and the log storage, without olake-workers or Temporal. Needs an olake-ui image that supports ENABLE_INGESTION. |
 

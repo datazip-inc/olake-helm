@@ -48,17 +48,24 @@ func TestCreatePodSpecAIAgentEnv(t *testing.T) {
 			WorkflowID:    "sync-123-1-2026-12-03T10:00:00Z",
 			JobID:         1,
 			IsAIAgent:     isAIAgent,
+			AIAgentName:   map[bool]string{true: "codex"}[isAIAgent],
 		}
 		pod, err := k.client.CoreV1().Pods(k.namespace).Create(context.Background(), k.CreatePodSpec(req, "/tmp/wf", "olakego/source-postgres:v1.2.5", nil), metav1.CreateOptions{})
 		if err != nil {
 			t.Fatalf("create pod: %s", err)
 		}
 
-		var got []string
+		var got, names []string
 		for _, env := range pod.Spec.Containers[0].Env {
 			if env.Name == constants.EnvIsAIAgent {
 				got = append(got, env.Value)
 			}
+			if env.Name == constants.EnvAIAgentName {
+				names = append(names, env.Value)
+			}
+		}
+		if want := map[bool]string{true: "codex"}[isAIAgent]; len(names) != 1 || names[0] != want {
+			t.Errorf("IsAIAgent=%v: %s = %v, want [%s]", isAIAgent, constants.EnvAIAgentName, names, want)
 		}
 		// set for every command, false included
 		if want := strconv.FormatBool(isAIAgent); len(got) != 1 || got[0] != want {

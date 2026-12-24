@@ -163,6 +163,26 @@
               "mountPath": { "type": "string", "pattern": "^/", "not": { "pattern": "^/+$" } }
             }
           }
+        },
+        "rbac": {
+          "type": "object",
+          "properties": {
+            "extraRules": {
+              "type": "array",
+              "description": "Extra rules appended to the OLake Worker Role. Standard Kubernetes PolicyRule specs.",
+              "items": {
+                "type": "object",
+                "required": ["apiGroups", "resources", "verbs"],
+                "additionalProperties": false,
+                "properties": {
+                  "apiGroups": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+                  "resources": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+                  "resourceNames": { "type": "array", "items": { "type": "string" } },
+                  "verbs": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+                }
+              }
+            }
+          }
         }
       }
     },
