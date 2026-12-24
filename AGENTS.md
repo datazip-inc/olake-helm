@@ -27,6 +27,12 @@ For a source or destination error in a test connection, discover or sync log, st
 `olake-troubleshoot`. To test a change to this repo end to end, use `olake-e2e-test`. The
 [ai-skills README](https://github.com/datazip-inc/ai-skills#for-ai-agents) names the skill for each task.
 
+**Changing this repo's code** (a fix, a feature, a test, a review or a PR) is OLake development, not an OLake
+run: use the developer skills (the `olake-dev` plugin) of the OLake agent skills, not the user skills above.
+Start from the `olake-develop` skill. If it is not in your skill list, ask the user with your question tool
+whether to install the skills. If the user says yes, follow
+https://raw.githubusercontent.com/datazip-inc/ai-skills/master/AGENT_SETUP.md.
+
 ## Running OLake on Kubernetes as an AI agent
 
 If you are an AI agent (Claude Code, Cursor, Codex, Copilot or any other) and you install this chart
