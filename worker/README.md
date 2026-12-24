@@ -98,6 +98,8 @@ services:
   temporal-worker:
     image: olakego/ui-worker:<local-tag>
     pull_policy: never
+    environment:
+      TELEMETRY_DISABLED: "true"
 ```
 
 ```bash

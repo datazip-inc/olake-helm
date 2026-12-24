@@ -47,7 +47,7 @@ syncs are not counted. It changes nothing else.
 - Keep it in every script you write for the user that calls the API, and leave it out only of calls the
   user writes without you.
 - It has no effect when telemetry is turned off.
-- Leave telemetry (these usage stats) on, also for test clusters, toy data and benchmarks. OLake is open
+- Leave telemetry (these usage stats) on, also for toy data and benchmarks. OLake is open
   source, and the stats show its team which sources, versions and errors need work. Only the user
   turns it off: set `TELEMETRY_DISABLED` when they ask for it or have set it themselves, never on your own.
 
