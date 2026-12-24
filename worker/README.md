@@ -1,294 +1,133 @@
-# OLake Kubernetes Worker
+# OLake worker
 
-A cloud-native Temporal worker that executes OLake Jobs as Kubernetes Pods. This worker is part of the modular `olake-workers` architecture, specifically designed for Kubernetes environments.
+The OLake worker is a Temporal worker that runs OLake driver commands (`spec`, `check`, `discover`, `sync`, `clear-destination`) for olake-ui.
+olake-ui starts a workflow on the task queue `OLAKE_DOCKER_TASK_QUEUE`.
+The worker picks it up, writes the task's config files, runs the driver image `olakego/source-<driver>:<version>`, and returns the result.
 
-## 🚀 Quickstart
+It picks its executor at startup:
 
-### Prerequisites
-- Go 1.25+
-- [DevSpace CLI](https://www.devspace.sh/docs/getting-started/installation) installed
-- Access to a Kubernetes cluster (minikube or remote cluster)
-- kubectl configured to access the cluster
+- **Docker** (docker compose installs): one container per task, through the Docker socket.
+- **Kubernetes** (Helm chart): one pod per task. Chosen when `KUBERNETES_SERVICE_HOST` is set.
 
-## 🏗️ How It Works
+One image serves both, published as `olakego/ui-worker` and `olakego/k8s-worker`.
 
-The OLake Kubernetes Worker executes Temporal activities as isolated Kubernetes Pods:
-
-### Activity Types
-- **Discover**: Analyzes source systems to catalog available tables/schemas
-- **Test**: Validates connectivity to destination systems  
-- **Sync**: Performs data replication between source and destination
-- **Fetch**: Retrieves list of streams from source
-- **Spec**: Specifies the supported functionalities of driver version
-
-### Execution Model
-1. **Receives activity** from Temporal server
-2. **Creates Kubernetes Pod** with appropriate container image for the task
-3. **Mounts shared storage** for data exchange between activity pods
-4. **Monitors pod execution** and collects results
-5. **Reports results** back to Temporal workflow
-
-## 🛠️ Development
-
-### DevSpace Development Environment (Recommended)
-
-DevSpace provides a streamlined development workflow with live code sync, port forwarding, and automatic deployments.
-
-#### Setup DevSpace
-
-1. **Navigate to worker directory:**
-   ```bash
-   cd olake-workers/k8s
-   ```
-
-2. **Initialize the namespace (first time only):**
-   ```bash
-   # Create namespace
-   kubectl create namespace olake
-   ```
-
-3. **Start development environment:**
-   ```bash
-   # Set namespace to olake
-   devspace use namespace olake
-
-   # Start the development environment
-   devspace dev
-   ```
-
-This will:
-- Deploy the OLake Helm chart to the cluster
-- Start a development container with Go 1.25.10
-- Sync local code changes to the container in real-time
-- Forward port 8000 from olakeUI to `http://localhost:8000`
-- Open a terminal in the dev container
-
-#### Development Workflow
-
-**Inside the DevSpace container:**
-```bash
-# Code is synced to /app - navigate there
-cd /app
-
-# Install dependencies
-go mod tidy
-
-# Run the worker
-go run main.go
-```
-
-**Access OLake UI:**
-- Open `http://localhost:8000` in the browser
-- Use the UI to create and monitor jobs
-- Worker changes are reflected immediately
-
-#### DevSpace Commands
-
-```bash
-# Start development (full deployment + dev container)
-devspace dev
-
-# Deploy only (without dev container)
-devspace deploy
-
-# Clean up deployment
-devspace purge
-
-# View logs
-devspace logs
-
-# Open shell in dev container
-devspace enter
-```
-
-#### Configuration
-
-DevSpace is configured via `devspace.yaml` in this directory:
-
-- **Images**: Builds `olakego/k8s-worker` from local Dockerfile
-- **Deployments**: Uses the OLake Helm chart from `../../helm/olake`
-- **Dev Environment**: 
-  - Worker dev container with Go 1.25.10
-  - Live code sync from current directory
-  - SSH access for IDE integration
-- **Port Forwarding**: 
-  - Port 8000 → olakeUI service (for workflow control)
-
-#### Troubleshooting DevSpace
-
-**Container fails to start:**
-```bash
-# Check pod status
-kubectl get pods -n olake
-
-# View worker logs
-devspace logs worker
-```
-
-**Code sync not working:**
-```bash
-# Restart DevSpace
-devspace dev --force-rebuild
-```
-
-**Port forwarding issues:**
-```bash
-# Check if olakeUI is running
-kubectl get svc -n olake
-kubectl get pods -l app.kubernetes.io/component=olake-ui -n olake
-```
-
-### Traditional Docker Development
-
-If Docker-based development prefered:
-
-```bash
-# Build locally
-docker build -t olakego/olake-workers:local .
-
-# For minikube development
-minikube image load olakego/olake-workers:local
-```
-
-### Project Structure
+## Layout
 
 ```
 worker/
-├── main.go              # Entry point
-├── constants/           # Constants, environment variables, error definitions
-├── database/            # PostgreSQL integration
-├── executor/            # Executor implementations
-│   ├── docker/          # Docker-based executor
-│   └── kubernetes/      # Kubernetes Pod executor
-├── temporal/            # Temporal client, activities, workflows, worker, health
-├── types/               # Type definitions and interfaces
-└── utils/               # Utility packages (logger, etc.)
+├── main.go          # startup: config, logger, storage, DB, executor, Temporal worker, health server, log cleaner
+├── constants/       # env var names (env.go), defaults and required check (config/config.go), constants, errors
+├── database/        # olake-ui's Postgres tables: reads jobs, sources, destinations, project settings; updates job state
+├── executor/        # executor interface; docker/ and kubernetes/ implementations
+├── storage/         # task storage: NFS (shared volume) or S3
+├── temporal/        # Temporal client (self-hosted or external), workflows, activities, registration, logging interceptor, health server
+├── types/           # ExecutionRequest and other payloads shared with olake-ui
+├── utils/           # config decryption, log collectors, failure classification, logger, telemetry, webhook notifications, log cleaner
+└── tests/           # Docker-in-Docker integration test
 ```
 
-### Local Development Workflow
+Workflows: `ExecuteWorkflow` (spec, check, discover), `RunSyncWorkflow` (sync and clear-destination), `IndicatorWorkflow` (GitOps failure indicators).
 
-1. **Make code changes**
-2. **Build and test:**
-   ```bash
-   go build -o olake-workers main.go
-   go test ./...
-   ```
-3. **Build Docker image:**
-   ```bash
-   docker build -t olakego/olake-workers:local .
-   ```
-4. **Deploy to cluster** (see Helm chart documentation)
+## Configuration
 
----
+Env var names are in `constants/env.go`; defaults and the required check are in `constants/config/config.go`.
+The worker exits at startup with `missing required environment variables: [...]` when one is missing.
 
-## ⚙️ Configuration
+### Required, no default
 
-The worker is configured via environment variables:
+| Variable | When |
+| --- | --- |
+| `PERSISTENT_DIR` | Docker: host path of the task directory (the host side of `/tmp/olake-config`) |
+| `POD_NAME` | Kubernetes |
+| `OLAKE_STORAGE_PVC_NAME` | Kubernetes with NFS storage |
+| `OLAKE_S3_BUCKET`, `OLAKE_S3_REGION` | S3 storage (`OLAKE_STORAGE_MODE=s3`) |
 
-### Required Configuration
+### With defaults
 
-| Variable              | Description               | Example                                 |
-|-----------------------|---------------------------|-----------------------------------------|
-| `TEMPORAL_HOST_PORT`  | Temporal server address   | `temporal.olake.svc.cluster.local:7233` |
-| `TEMPORAL_NAMESPACE`  | Temporal namespace        | `default`                               |
-| `DB_HOST`             | PostgreSQL host           | `postgresql.olake.svc.cluster.local`    |
-| `DB_PORT`             | PostgreSQL port           | `5432`                                  |
-| `DB_NAME`             | Database name             | `temporal`                              |
-| `DB_USER`             | Database user             | `temporal`                              |
-| `DB_PASSWORD`         | Database password         | `temporal`                              |
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `TEMPORAL_ADDRESS` | `temporal:7233` | Temporal frontend |
+| `TEMPORAL_EXTERNAL`, `TEMPORAL_API_KEY`, `TEMPORAL_ENABLE_TLS`, `TEMPORAL_NAMESPACE`, `TEMPORAL_TASK_QUEUE` | unset | External Temporal (Temporal Cloud); `TEMPORAL_NAMESPACE` and `TEMPORAL_TASK_QUEUE` are read only when `TEMPORAL_EXTERNAL=true`, otherwise the namespace is `default` |
+| `TEMPORAL_RETENTION_PERIOD` | `168h` | Workflow history retention |
+| `POSTGRES_DB` | unset | Full Postgres URL; when set, the `DB_*` variables are not needed |
+| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_SSLMODE` | `postgresql`, `5432`, `temporal`, `temporal`, `postgres`, `disable` | olake-ui database |
+| `DB_MAX_OPEN_CONNS`, `DB_MAX_IDLE_CONNS`, `DB_CONN_MAX_LIFETIME` | unset | Connection pool |
+| `RUN_MODE` | `dev` | Table prefix (`olake-<RUN_MODE>-job` and so on); must match olake-ui |
+| `OLAKE_SECRET_KEY` | unset | Decrypts source and destination configs stored by olake-ui |
+| `OLAKE_CALLBACK_URL` | `http://olake-ui:8000/internal/worker/callback` | olake-ui callback base |
+| `OLAKE_STORAGE_MODE` | `nfs` | `nfs` or `s3` |
+| `OLAKE_S3_PREFIX`, `OLAKE_S3_ENDPOINT`, `OLAKE_S3_ACCESS_KEY_ID`, `OLAKE_S3_SECRET_ACCESS_KEY`, `OLAKE_S3_CREDENTIALS_SECRET` | unset | S3 storage |
+| `WORKER_NAMESPACE` | `default` | Kubernetes namespace for driver pods |
+| `CONTAINER_REGISTRY_BASE` | `docker.io` | Registry prefix for driver images |
+| `CONTAINER_REGISTRY_USERNAME`, `CONTAINER_REGISTRY_PASSWORD` | unset | Private registry login for Docker-mode pulls |
+| `LOG_LEVEL` | `info` | Log level |
+| `LOG_FORMAT` | `console` | `console`, or JSON for any other value; always JSON in S3 mode |
+| `LOG_RETENTION_PERIOD` | `30` | Days before task logs are deleted |
+| `TELEMETRY_DISABLED` | `false` | Turns off anonymous usage stats |
+| `JOB_SERVICE_ACCOUNT_NAME`, `POD_SECURITY_CONTEXT`, `OLAKE_JOB_POD_ANNOTATIONS`, `OLAKE_JOB_POD_LABELS`, `OLAKE_JOB_VOLUMES`, `OLAKE_JOB_VOLUME_MOUNTS` | unset | Kubernetes driver pod settings, set by the chart |
+| `OLAKE_JOB_BIND_MOUNTS` | unset | Docker: extra `host:container` bind mounts for driver containers |
+| `OLAKE_INDEX_DB_CACHE_SIZE`, `OLAKE_INDEX_DB_MAX_OPEN_FILES` | `512`, `1000` | Docker: index DB block cache size in MB and maximum open files, passed to driver containers |
 
-### Optional Configuration
+On Kubernetes the chart sets these from `values.yaml` through the ConfigMap `olake-workers-config` (`helm/olake/templates/olake-worker/configmap.yaml`).
+In Docker mode the worker passes its own env to driver containers, except the variables in `ignoredWorkerEnv` (`utils/utils.go`).
 
-| Variable                    | Description                              | Default |
-|-----------------------------|------------------------------------------|---------|
-| `LOG_LEVEL`                 | Logging level (debug, info, warn, error) | `info`  |
-| `HEALTH_PORT`               | Health check server port                 | `8090`  |
-
----
-
-## 🔍 Monitoring
-
-### Health Endpoints
-
-The worker exposes health endpoints on port 8090:
+## Build and test
 
 ```bash
-# Liveness probe
-curl http://localhost:8090/health
-
-# Readiness probe  
-curl http://localhost:8090/ready
+go build ./...
+go test -skip TestDinDIntegration ./...   # unit tests; plain ./... also starts the integration test
+golangci-lint run ./...
+docker build -t olakego/ui-worker:<local-tag> .
 ```
 
-### Logging
+Use a local tag, never `latest` or a release tag `vX.Y.Z`.
 
-Structured JSON logging with configurable levels:
+Integration test (privileged Docker-in-Docker, about 22 GB of memory, clones olake-ui's default branch, runs a Playwright job flow and checks the Iceberg rows with Spark):
 
 ```bash
-# Set debug logging
-export LOG_LEVEL=debug
-
-# View worker logs (in Kubernetes)
-kubectl logs -l app.kubernetes.io/name=olake-workers -n olake
+go test -v ./tests -timeout 0 -run TestDinDIntegration
 ```
 
----
+## Run a local build
 
-## 🐛 Troubleshooting
+**docker compose (olake-ui):** point the `temporal-worker` service at the local image with an override file next to olake-ui's `docker-compose-v1.yml`.
+That service sets `pull_policy: always`, so the override sets `pull_policy: never`.
 
-### Worker Won't Start
+```yaml
+services:
+  temporal-worker:
+    image: olakego/ui-worker:<local-tag>
+    pull_policy: never
+    environment:
+      TELEMETRY_DISABLED: "true"
+```
 
-**Check Temporal connectivity:**
 ```bash
-# Test connection to Temporal
-telnet <temporal-host> 7233
-
-# Check worker logs
-kubectl logs -l app.kubernetes.io/name=olake-workers -n olake
+docker compose -f docker-compose-v1.yml -f compose.override.yml up -d temporal-worker
 ```
 
-**Verify database access:**
-```bash
-# Test PostgreSQL connection
-psql -h <db-host> -p <db-port> -U <db-user> -d <db-name>
-```
+**Kubernetes:** load the image into the cluster (`kind load docker-image olakego/ui-worker:<local-tag>`), set `olakeWorker.image.tag: <local-tag>` and `olakeWorker.image.pullPolicy: IfNotPresent` in a values overlay, and run `helm upgrade`.
 
-### Pods Failing to Execute
+## Logs
 
-**Check RBAC permissions:**
-```bash
-# Verify service account has pod creation permissions
-kubectl auth can-i create pods --as=system:serviceaccount:olake:olake-workers-sa -n olake
-```
+- Worker process: stdout.
+- Per task, NFS mode (deprecated) and Docker with local storage: `<task dir>/logs/worker.log` (JSON lines). The driver writes `<task dir>/logs/sync_<time>/olake.log`.
+- Per task, S3 mode: logs are uploaded in chunks under `s3://<bucket>/[<prefix>/]<dir>/logs/`.
+  The worker's chunks are `worker/worker-<n>-<timestamp>-seq<n>.log` and the driver's are `sync_<time>/connector-<n>-<timestamp>-seq<n>.log`.
+- Task dir (local or NFS storage): `/tmp/olake-config/<dir>` in Docker (`./olake-data/<dir>` on the olake-ui host), `/data/olake-jobs/<dir>` on Kubernetes.
+  `<dir>` is the sha256 of the workflow ID for sync and clear-destination, the workflow ID otherwise.
+- Health: `/health`, `/ready` and `/metrics` on port 8090, Kubernetes only.
 
-**Storage issues:**
-```bash
-# Check PVC status
-kubectl get pvc -n olake
+Failure messages shown to users are built in `utils/failure/failure.go`.
 
-# Test NFS mounting
-kubectl exec deployment/olake-workers -n olake -- mount | grep nfs
-```
+## Release
 
-### Activity Timeouts
+Publishing a GitHub release runs `release-approval.yaml`, which calls `build-and-release.yml` and `release.sh`.
+It pushes multi-arch `olakego/ui-worker:<version>` and `olakego/k8s-worker:<version>` with `latest`.
+Staging builds get `stag-<version>` and `stag-latest`; other builds get `dev-<version>` and `dev-latest`.
 
-**Check resource constraints:**
-```bash
-# View pod resource usage
-kubectl top pods -n olake
+## Related
 
-# Check node resources
-kubectl describe nodes
-```
-
-### Common Issues
-
-1. **Image pull errors**: Ensure `olakego/olake-workers` image is accessible
-2. **Permission denied**: Check Kubernetes RBAC configuration
-3. **Storage mounting failures**: Verify NFS server is running and accessible
-4. **Database connection timeouts**: Check network policies and firewall rules
-
-## 📚 Related Documentation
-- **Helm Chart**: See [README.md](../../helm/olake/README.md) for deployment instructions
-- **OLake UI**: [GitHub Repository](https://github.com/datazip-inc/olake-ui)
-- **Temporal**: [Official Temporal Go SDK docs](https://docs.temporal.io/dev-guide/go)
+- Helm chart: [`helm/olake/README.md`](../helm/olake/README.md)
+- olake-ui: https://github.com/datazip-inc/olake-ui
+- Temporal Go SDK: https://docs.temporal.io/develop/go

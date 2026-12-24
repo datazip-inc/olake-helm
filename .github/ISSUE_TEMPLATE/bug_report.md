@@ -11,7 +11,7 @@ assignees: ''
 
 - **Deploy method**: for instance  `minikube`, `eks`, `gke` etc.
 - **OLake Helm Chart version**:  for instance `0.0.1`
-- **OLake Workers version**: for instance `0.1.2`
+- **OLake UI and worker image tags**: `olakeUI.image.tag` and `olakeWorker.image.tag`, for instance `latest` or a release tag
 - **Docker Params (if deployed with docker)**: a list of env variables with values (please, hide sensitive credentials!), mapped volumes and ports
 
 ## Description

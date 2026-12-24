@@ -17,10 +17,10 @@
     <br>OLake
 </h1>
 
-<p align="center">Fastest open-source tool for replicating Databases to Apache Iceberg or Data Lakehouse. ⚡ Efficient, quick and scalable data ingestion for real-time analytics. Starting with MongoDB. Visit <a href="https://olake.io/" target="_blank">olake.io/docs</a> for the full documentation, and benchmarks</p>
+<p align="center">Fastest open-source tool for replicating Databases, Kafka and S3 to Apache Iceberg or Data Lakehouse. ⚡ Efficient, quick and scalable data ingestion for real-time analytics. Visit <a href="https://olake.io/" target="_blank">olake.io/docs</a> for the full documentation, and benchmarks</p>
 
 <p align="center">
-    <a href="https://github.com/datazip-inc/olake-ui/issues"><img alt="GitHub issues" src="https://img.shields.io/github/issues/datazip-inc/olake-ui"/></a> <a href="https://olake.io/docs"><img alt="Documentation" height="22" src="https://img.shields.io/badge/view-Documentation-blue?style=for-the-badge"/></a>
+    <a href="https://github.com/datazip-inc/olake-helm/issues"><img alt="GitHub issues" src="https://img.shields.io/github/issues/datazip-inc/olake-helm"/></a> <a href="https://olake.io/docs"><img alt="Documentation" height="22" src="https://img.shields.io/badge/view-Documentation-blue?style=for-the-badge"/></a>
     <a href="https://olake.io/slack/"><img alt="slack" src="https://img.shields.io/badge/Join%20Our%20Community-Slack-blue"/></a>
 </p>
 
@@ -29,8 +29,8 @@
 -   **OLake UI**: The main application providing user interface and backend API
 -   **OLake Worker**: Kubernetes-native worker executing data synchronization, discovery, and testing tasks
 -   **Temporal**: Workflow orchestration engine managing data ingestion pipeline lifecycle
--   **PostgreSQL**: Primary data store for both OLake application and Temporal
--   **Elasticsearch**: Advanced visibility and search capabilities for Temporal
+-   **PostgreSQL**: Primary data store for the OLake application, Temporal (including its visibility store) and Fusion
+-   **Elasticsearch**(Optional): Visibility store for Temporal. Disabled by default (`elasticsearch.enabled: false`); Temporal uses PostgreSQL for visibility instead
 -   **S3 Storage**(Optional): S3-compatible storage for job config and log files. Uses in-cluster MinIO by default, or an external S3-compatible endpoint (AWS S3, MinIO, GCS S3 API, etc.)
 -   **NFS Server**(Optional): Self-managed in-cluster NFS server with dynamic provisioning for shared storage. **DEPRECATED** — currently default, but NFS support will be removed at end of 2026. Switch to S3 (`global.logFileStorageMode: s3`).
 -   **Fusion**: Iceberg compaction (Maintenance in OLake UI): the Fusion server and a Spark optimizer that runs on Kubernetes.
@@ -88,7 +88,7 @@ helm install olake olake/olake --set fusion.enabled=false
 helm install olake olake/olake --set ingestion.enabled=false
 ```
 
-A custom values file could be crafted that would define/override any of the values exposed into the default [values.yaml](https://github.com/datazip-inc/olake-helm/helm/olake/values.yaml).
+A custom values file could be crafted that would define/override any of the values exposed into the default [values.yaml](https://github.com/datazip-inc/olake-helm/blob/master/helm/olake/values.yaml). Every value is listed in [OLAKE_README.md](./OLAKE_README.md).
 ```bash
 # Using the crafted my-values.yaml file
 helm install --values my-values.yaml olake olake/olake
@@ -96,7 +96,7 @@ helm install --values my-values.yaml olake olake/olake
 
 ### Step 3: Access the OLake UI
 ```bash
-# The UI service port (8080) needs to be forwarded to the local machine
+# The UI service port (8000) needs to be forwarded to the local machine
 kubectl port-forward svc/olake-ui 8000:8000
 
 # Now, open a browser and head over to http://localhost:8000
@@ -218,7 +218,7 @@ global:
         olake.io/workload-type: "general"
 ```
 
-- If `"0"` (Default) is configured, it is used for all unmapped jobs and other activities (Fetch, Test, Discover).
+- If `"0"` (Default) is configured, it is used for all unmapped jobs and other activities (spec, test, discover).
 - If `"0"` is NOT configured, unmapped jobs are scheduled by the standard Kubernetes scheduler on any available node.
 
 #### Job Pod Resources
@@ -379,7 +379,7 @@ global:
 
 ### Encryption Configuration
 
-Configure encryption of job metadata stored in Postgres database by setting the `OLAKE_SECRET_KEY` environment variable in the OLake Worker:
+Configure encryption of job metadata stored in Postgres database by setting the `OLAKE_SECRET_KEY` environment variable in `global.env`, which reaches both OLake UI and the OLake Worker:
 
 ```yaml
 global:
@@ -432,7 +432,7 @@ For IAM role auth (EKS IRSA or EKS Pod Identity) instead of static keys, set `s3
 
 **Fusion:** When `global.logFileStorageMode` is `s3`, Fusion uses the same `s3LogFileStorage` bucket and credentials: it uploads each run's logs once the run completes: compaction runs to `<prefix>/fusion/logs/optimization/<processId>.log`, snapshot expiry runs to `<prefix>/fusion/logs/cleanup/<processId>.log`. It needs a Fusion image with S3 log storage support. With IRSA, the S3 role is added to the Fusion service account; if `fusion.serviceAccount.annotations` sets its own role (for example for Glue), that role is used instead and must also grant access to the log bucket.
 
-The OLake application components (UI, Worker, and Activity Pods) require a shared ReadWriteMany (RWX) volume for **coordinating pipeline state and metadata**.
+In NFS mode (`global.logFileStorageMode: nfs`), the OLake application components (UI, Worker, and Activity Pods) require a shared ReadWriteMany (RWX) volume for **coordinating pipeline state and metadata**.
 
 For production, a robust, highly-available RWX-capable storage solution such as [AWS EFS](https://github.com/kubernetes-sigs/aws-efs-csi-driver), [GKE Filestore](https://cloud.google.com/filestore/docs/csi-driver), or [Azure Files](https://docs.microsoft.com/en-us/azure/aks/azure-files-csi) must be used. This is achieved by disabling the built-in NFS server and providing an existing Kubernetes StorageClass that is backed by a managed storage service. An example for using StorageClass given below:
 
@@ -504,6 +504,7 @@ postgresql:
       password: "password"
       olake_database: "olakeDB"
       temporal_database: "temporalDB"
+      fusion_database: "fusionDB" # defaults to "fusion" when empty
       ssl_mode: "require"
 ```
 
@@ -553,7 +554,7 @@ temporal:
 
 ### Global Environment Variables
 
-Environment variables defined in `global.env` are automatically propagated to OLake UI, OLake Workers, and Activity Pods:
+Environment variables defined in `global.env` are automatically propagated to OLake UI, OLake Workers, Activity Pods, Fusion and the Fusion Spark optimizer:
 
 ```yaml
 global:
@@ -706,9 +707,11 @@ The following images must be mirrored to the registry before deploying:
 | `curlimages/curl:8.24.0` | Docker Hub |
 | `olakego/ui:latest`, `olakego/ui-worker:latest` | Docker Hub |
 | `olakego/source-*` (e.g. `olakego/source-mongodb:v0.7.0`) | Docker Hub |
-| `temporalio/server:1.32.0`, `temporalio/admin-tools:1.32.0`, `temporalio/ui:2.16.2` | Docker Hub |
+| `temporalio/server:1.32.0`, `temporalio/admin-tools:1.32.0`, `temporalio/ui:2.16.2` (only when `temporal.ui.enabled: true`) | Docker Hub |
 | `library/postgres:14-alpine` | Docker Hub |
 | `olakego/fusion:latest`, `olakego/fusion-spark:latest` | Docker Hub |
+| `olakego/minio:RELEASE.2025-04-03T14-56-28Z` | Docker Hub (S3 mode with the built-in MinIO only) |
+| `elasticsearch:7.17.10` | Docker Hub (only when `elasticsearch.enabled: true`) |
 | `sig-storage/nfs-provisioner:v4.0.8` | `registry.k8s.io` (built-in NFS only) |
 
 #### Step 2 — Authenticate with the registry
@@ -782,7 +785,7 @@ kubectl logs -l app.kubernetes.io/name=olake-workers -f
    ```bash
    # Check PVC and PV status
    kubectl get pv,pvc
-   kubectl describe pvc shared-storage
+   kubectl describe pvc olake-shared-storage
    
    # Check NFS server pod and StorageClass
    kubectl get pods -l app.kubernetes.io/name=olake-nfs-server
@@ -820,7 +823,7 @@ kubectl delete namespace olake
 
 **Note:** Some resources are intentionally preserved after `helm uninstall` to prevent accidental data loss:
 
-- **PersistentVolumeClaims (PVCs)**: `olake-shared-storage` and database PVCs are retained to preserve job data, configurations, and historical information
+- **PersistentVolumeClaims (PVCs)**: `olake-shared-storage` (NFS mode), the StatefulSet PVCs (PostgreSQL, MinIO, Elasticsearch) and the per-job `olake-index-<JobID>` PVCs are retained to preserve job data, configurations, and historical information
 - **NFS Server Resources**: If installed using the built-in NFS server, the following resources persist:
   - `Service/olake-nfs-server`
   - `StatefulSet/olake-nfs-server` 
@@ -873,7 +876,7 @@ The uninstallation script performs the following cleanup steps:
 6. Cleans up orphaned PersistentVolumes
 7. Removes NFS StorageClass
 8. Deletes ClusterRole and ClusterRoleBinding
-9. Cleans up any remaining ConfigMaps, Secrets, Services
+9. Cleans up any remaining ConfigMaps, Secrets, Services, Deployments, StatefulSets and Jobs
 10. Deletes the namespace (unless --keep-namespace is specified)
 
 ## Migrating to v0.0.12
@@ -929,12 +932,13 @@ helm upgrade olake olake/olake
 
 We ❤️ contributions! Check our [Bounty Program](https://olake.io/docs/community/issues-and-prs#goodies).
 
-- UI contributions: [CONTRIBUTING.md](../CONTRIBUTING.md)
+- Chart and worker contributions: [CONTRIBUTING.md](https://github.com/datazip-inc/olake-helm/blob/master/CONTRIBUTING.md)
+- UI contributions: [OLake UI Repository](https://github.com/datazip-inc/olake-ui)
 - Core contributions: [OLake Go Repository](https://github.com/datazip-inc/olake-go)
 - Documentation: [OLake Docs Repository](https://github.com/datazip-inc/olake-docs)
 
 ## Support
 
-- [GitHub Issues](https://github.com/datazip-inc/olake-ui/issues)
+- [GitHub Issues](https://github.com/datazip-inc/olake-helm/issues)
 - [Slack Community](https://olake.io/slack/)
 - [Documentation](https://olake.io/docs)
