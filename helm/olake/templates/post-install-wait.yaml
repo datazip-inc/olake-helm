@@ -27,7 +27,7 @@ spec:
       {{- end }}
       containers:
       - name: wait-for-stack
-        image: "{{ include "olake.registryBase" . }}/curlimages/curl:8.24.0"
+        image: "{{ include "olake.registryBase" . }}/library/busybox:latest"
         imagePullPolicy: IfNotPresent
         securityContext:
           runAsNonRoot: true
@@ -48,7 +48,7 @@ spec:
             local url="$2"
             echo "--> Checking readiness of $service_name at $url..."
             for i in $(seq 1 60); do
-              if curl --fail -s -o /dev/null "$url"; then
+              if wget -q -T 10 -O /dev/null "$url"; then
                 echo "✓ $service_name is ready!"
                 return 0
               fi

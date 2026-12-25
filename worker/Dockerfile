@@ -20,8 +20,8 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o olake-worker ./m
 # Runtime stage
 FROM alpine:latest
 
-# Install required packages
-RUN apk update && apk add --no-cache \
+# Install required packages. The base image can lag behind Alpine package fixes, so upgrade first.
+RUN apk upgrade --no-cache && apk add --no-cache \
     docker-cli \
     ca-certificates
 
