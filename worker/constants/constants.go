@@ -18,6 +18,12 @@ const (
 	TaskQueue                = "OLAKE_DOCKER_TASK_QUEUE"
 	OperationTypeKey         = "OperationType"
 	DefaultTemporalNamespace = "default"
+	// AgentSyncPauseNote is the pause note olake-ui sets on a job's schedule while an agent sync
+	// starts, with the agent flag on the schedule's sync input. It matches olake-ui's
+	// constants.AgentSyncPauseNote.
+	AgentSyncPauseNote = "agent sync starting"
+	// AgentSyncStartedNote replaces AgentSyncPauseNote when the pause is lifted, as in olake-ui.
+	AgentSyncStartedNote = "agent sync started"
 
 	// Directory paths
 	// TODO: make persistent path alias same for both docker and k8s.
