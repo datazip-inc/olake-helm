@@ -108,6 +108,31 @@ docker compose -f docker-compose-v1.yml -f compose.override.yml up -d temporal-w
 
 **Kubernetes:** load the image into the cluster (`kind load docker-image olakego/ui-worker:<local-tag>`), set `olakeWorker.image.tag: <local-tag>` and `olakeWorker.image.pullPolicy: IfNotPresent` in a values overlay, and run `helm upgrade`.
 
+### DevSpace
+
+[DevSpace](https://www.devspace.sh/docs/getting-started/installation) runs the worker from your local code inside a local cluster (kind or minikube), configured in `devspace.yaml`.
+Run from this directory:
+
+```bash
+kubectl create namespace olake      # first time only
+devspace use namespace olake
+devspace dev
+```
+
+`devspace dev` installs `../helm/olake` with its `values.yaml`, replaces the worker container with a Go dev container that syncs this folder, and forwards the olake-ui port to http://localhost:8000.
+In the dev container's terminal, start the worker with `go run main.go`, then create and run jobs from the UI.
+The first run downloads the Go version set in `go.mod`.
+
+After a code change, stop the worker with Ctrl+C and run `go run main.go` again.
+`devspace dev` sets `TELEMETRY_DISABLED` to `"true"`.
+
+On a new cluster, the first `devspace dev` can fail with `timed out waiting for the condition` while the images are still downloading.
+Wait until the pods are ready, then run it again.
+
+`devspace purge` removes the Helm release.
+The chart keeps the NFS server and the volumes, so the data is still there on the next run.
+To remove them too, run `../helm/olake/uninstall.sh -n olake -r app` (DevSpace names the release `app`); it also deletes the namespace.
+
 ## Logs
 
 - Worker process: stdout.
