@@ -124,7 +124,7 @@ Failure messages shown to users are built in `utils/failure/failure.go`.
 
 ## Release
 
-Publishing a GitHub release runs `release-approval.yaml`, which calls `build-and-release.yml` and `release.sh`.
+Publishing a GitHub release runs `release-approval.yaml`, which calls `build-and-release.yml`.
 It pushes multi-arch `olakego/ui-worker:<version>` and `olakego/k8s-worker:<version>` with `latest`.
 Staging builds get `stag-<version>` and `stag-latest`; other builds get `dev-<version>` and `dev-latest`.
 

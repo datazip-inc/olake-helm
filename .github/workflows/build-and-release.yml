@@ -45,7 +45,36 @@ jobs:
     timeout-minutes: 20
     outputs:
       sha: ${{ steps.ref.outputs.sha }}
+      version_tag: ${{ steps.tags.outputs.version_tag }}
+      latest_tag: ${{ steps.tags.outputs.latest_tag }}
     steps:
+      # Fail before anything is built if the version does not fit the environment.
+      #   master:  v1.2.3       -> v1.2.3, latest
+      #   staging: v1.2.3-rc1   -> stag-v1.2.3-rc1, stag-latest
+      #   other:   any tag      -> dev-<version>, dev-latest
+      - name: Resolve image tags
+        id: tags
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          case "$ENVIRONMENT" in
+            master)
+              [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+                || { echo "::error::Version '$VERSION' must be semantic (e.g. v1.0.0) for master"; exit 1; }
+              version_tag="$VERSION"; latest_tag="latest" ;;
+            staging)
+              [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[a-zA-Z0-9_.-]+$ ]] \
+                || { echo "::error::Version '$VERSION' must look like v1.0.0-rc1 for staging"; exit 1; }
+              version_tag="stag-$VERSION"; latest_tag="stag-latest" ;;
+            *)
+              [[ "$VERSION" =~ ^[a-zA-Z0-9_.-]+$ ]] \
+                || { echo "::error::Version '$VERSION' has characters not allowed in a Docker tag"; exit 1; }
+              version_tag="dev-$VERSION"; latest_tag="dev-latest" ;;
+          esac
+          echo "version_tag=$version_tag" >> "$GITHUB_OUTPUT"
+          echo "latest_tag=$latest_tag" >> "$GITHUB_OUTPUT"
+
       - name: Checkout code
         uses: actions/checkout@v7
         with:
@@ -88,43 +117,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      IMAGE_NAMESPACE: ${{ secrets.K8S_REPO_WORKER || 'olakego' }}
+      IMAGE_NAMESPACE: ${{ vars.IMAGE_NAMESPACE || 'olakego' }}
     steps:
-      # Fail before anything is built if the version does not fit the environment.
-      #   master:  v1.2.3       -> v1.2.3, latest
-      #   staging: v1.2.3-rc1   -> stag-v1.2.3-rc1, stag-latest
-      #   other:   any tag      -> dev-<version>, dev-latest
-      # The same image is pushed as both ui-worker and k8s-worker.
-      - name: Resolve image tags
-        id: tags
-        env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          VERSION: ${{ inputs.version }}
-        run: |
-          case "$ENVIRONMENT" in
-            master)
-              [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
-                || { echo "::error::Version '$VERSION' must be semantic (e.g. v1.0.0) for master"; exit 1; }
-              version_tag="$VERSION"; latest_tag="latest" ;;
-            staging)
-              [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[a-zA-Z0-9_.-]+$ ]] \
-                || { echo "::error::Version '$VERSION' must look like v1.0.0-rc1 for staging"; exit 1; }
-              version_tag="stag-$VERSION"; latest_tag="stag-latest" ;;
-            *)
-              [[ "$VERSION" =~ ^[a-zA-Z0-9_.-]+$ ]] \
-                || { echo "::error::Version '$VERSION' has characters not allowed in a Docker tag"; exit 1; }
-              version_tag="dev-$VERSION"; latest_tag="dev-latest" ;;
-          esac
-          {
-            echo "tags<<EOF"
-            for repo in ui-worker k8s-worker; do
-              echo "${IMAGE_NAMESPACE}/${repo}:${version_tag}"
-              echo "${IMAGE_NAMESPACE}/${repo}:${latest_tag}"
-            done
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
-          echo "Publishing ${IMAGE_NAMESPACE}/{ui-worker,k8s-worker}:{${version_tag},${latest_tag}}"
-
       # Only the Dockerfile and .dockerignore are needed from the repo.
       - name: Checkout code
         uses: actions/checkout@v7
@@ -152,6 +146,7 @@ jobs:
           password: ${{ secrets.DOCKER_PASSWORD }}
 
       # `context: worker` builds from the checkout plus the downloaded binaries, not from git.
+      # The same image is pushed as both ui-worker and k8s-worker.
       - name: Build and push image
         uses: docker/build-push-action@v7
         with:
@@ -159,4 +154,8 @@ jobs:
           file: worker/Dockerfile
           platforms: ${{ env.PLATFORM }}
           push: true
-          tags: ${{ steps.tags.outputs.tags }}
+          tags: |
+            ${{ env.IMAGE_NAMESPACE }}/ui-worker:${{ needs.build.outputs.version_tag }}
+            ${{ env.IMAGE_NAMESPACE }}/ui-worker:${{ needs.build.outputs.latest_tag }}
+            ${{ env.IMAGE_NAMESPACE }}/k8s-worker:${{ needs.build.outputs.version_tag }}
+            ${{ env.IMAGE_NAMESPACE }}/k8s-worker:${{ needs.build.outputs.latest_tag }}
