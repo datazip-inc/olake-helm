@@ -87,6 +87,7 @@ Use a local tag, never `latest` or a release tag `vX.Y.Z`.
 Integration test (privileged Docker-in-Docker, about 22 GB of memory, clones olake-ui's default branch, runs a Playwright job flow and checks the Iceberg rows with Spark):
 
 ```bash
+make -C .. dist   # the test's worker image copies this binary, so rebuild it after every change
 go test -v ./tests -timeout 0 -run TestDinDIntegration
 ```
 
