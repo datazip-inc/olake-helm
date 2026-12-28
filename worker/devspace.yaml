@@ -10,21 +10,6 @@ pipelines:
       ensure_pull_secrets --all    # 2. Ensure pull secrets
       create_deployments --all     # 3. Deploy Helm charts and manifests specfied as "deployments"
       start_dev worker ui          # 4. Start dev mode for both worker and UI
-  # You can run this pipeline via `devspace deploy` (or `devspace run-pipeline deploy`)
-  deploy:
-    run: |-
-      run_dependencies --all                            # 1. Deploy any projects this project needs (see "dependencies")
-      ensure_pull_secrets --all                         # 2. Ensure pull secrets
-      build_images --all -t $(git describe --always)    # 3. Build, tag (git commit hash) and push all images (see "images")
-      create_deployments --all                          # 4. Deploy Helm charts and manifests specfied as "deployments"
-
-# This is a list of `images` that DevSpace can build for this project
-# We recommend to skip image building during development (devspace dev) as much as possible
-images:
-  app:
-    image: olakego/k8s-worker
-    dockerfile: ./Dockerfile
-    context: ./
 
 # This is a list of `deployments` that DevSpace can create for this project
 deployments:
@@ -38,15 +23,27 @@ deployments:
       # You may also use `valuesFiles` to load values from files, e.g. valuesFiles: ["values.yaml"]
       valuesFiles:
         - ../helm/olake/values.yaml
+      values:
+        global:
+          env:
+            # Keep development runs out of the anonymous usage stats
+            TELEMETRY_DISABLED: "true"
 
 # This is a list of `dev` containers that are based on the containers created by your deployments
 dev:
   # Worker development environment
   worker:
-    # Search for the worker container for development
-    imageSelector: olakego/k8s-worker
+    # Find the worker by the chart's labels, so an image rename or a new tag does not break this
+    labelSelector:
+      app.kubernetes.io/name: olake-workers
+      app.kubernetes.io/component: workers
+    container: olake-workers
     # Replace the container image with this dev-optimized image (allows to skip image building during development)
     devImage: ghcr.io/loft-sh/devspace-containers/go:1.24-alpine
+    env:
+      # The dev image sets GOTOOLCHAIN=local. With auto, Go downloads the version that go.mod needs
+      - name: GOTOOLCHAIN
+        value: auto
     # Sync worker code for development
     sync:
       - path: ./
