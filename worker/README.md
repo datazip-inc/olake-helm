@@ -77,14 +77,17 @@ In Docker mode the worker passes its own env to driver containers, except the va
 go build ./...
 go test -skip TestDinDIntegration ./...   # unit tests; plain ./... also starts the integration test
 golangci-lint run ./...
-docker build -t olakego/ui-worker:<local-tag> .
+make -C .. docker IMAGE=olakego/ui-worker TAG=<local-tag>
 ```
+
+The Dockerfile only copies the binary that `make dist` builds, so build the image with `make docker`, which runs `make dist` first.
 
 Use a local tag, never `latest` or a release tag `vX.Y.Z`.
 
 Integration test (privileged Docker-in-Docker, about 22 GB of memory, clones olake-ui's default branch, runs a Playwright job flow and checks the Iceberg rows with Spark):
 
 ```bash
+make -C .. dist   # the test's worker image copies this binary, so rebuild it after every change
 go test -v ./tests -timeout 0 -run TestDinDIntegration
 ```
 
@@ -122,7 +125,7 @@ Failure messages shown to users are built in `utils/failure/failure.go`.
 
 ## Release
 
-Publishing a GitHub release runs `release-approval.yaml`, which calls `build-and-release.yml` and `release.sh`.
+Publishing a GitHub release runs `release-approval.yaml`, which calls `build-and-release.yml`.
 It pushes multi-arch `olakego/ui-worker:<version>` and `olakego/k8s-worker:<version>` with `latest`.
 Staging builds get `stag-<version>` and `stag-latest`; other builds get `dev-<version>` and `dev-latest`.
 
