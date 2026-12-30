@@ -483,7 +483,7 @@ olakeWorker:
 # S3 Log File Storage
 # Used only when global.logFileStorageMode is "s3"; ignored in "nfs" mode.
 # Pick one backend:
-#   - In-cluster MinIO: minio.enabled: true (default). Dev and quick starts only.
+#   - In-cluster MinIO: minio.enabled: true (default), settings under the top-level `minio` key. Dev and quick starts only.
 #   - External S3:      minio.enabled: false, then configure `external` below.
 s3LogFileStorage:
   # -- Settings shared by MinIO and external S3
@@ -492,52 +492,6 @@ s3LogFileStorage:
   region: "us-east-1"
   # -- Optional key prefix inside the bucket
   prefix: ""
-
-  # -- In-cluster MinIO. Runs as a single pod, so it is a single point of failure.
-  # Not recommended for production; use `external` instead.
-  # Endpoint and credentials secret are managed by the chart.
-  minio:
-    enabled: true
-    auth:
-      # -- MinIO root credentials, also used by OLake as OLAKE_S3_* keys.
-      # Override rootPassword for any non-local environment.
-      rootUser: "olake"
-      rootPassword: "password"
-    persistence:
-      # -- Backing volume size (uses global.storageClass when set)
-      size: 20Gi
-    image:
-      repository: olakego/minio
-      tag: RELEASE.2025-04-03T14-56-28Z
-      pullPolicy: IfNotPresent
-
-    # -- MinIO resource requirements (optional overrides)
-    # Defaults: requests: cpu=250m, memory=256Mi ; limits: cpu=500m, memory=512Mi
-    resources: {}
-
-    # -- Pod scheduling constraints
-    nodeSelector: {}
-
-    # -- Tolerations for pod assignment
-    tolerations: []
-
-    # -- Affinity settings for pod assignment
-    affinity: {}
-
-    # -- Additional pod annotations
-    podAnnotations: {}
-
-    # -- Additional pod labels
-    podLabels: {}
-
-    # -- MinIO security context
-    # Example customizations:
-    # securityContext:
-    #   runAsNonRoot: true
-    #   runAsUser: 1000
-    #   runAsGroup: 1000
-    #   fsGroup: 1000
-    securityContext: {}
 
   # -- External S3 (AWS S3, GCS S3 API, external MinIO). Used only when minio.enabled is false.
   # Credentials: set either existingSecret or role.enabled.
@@ -561,6 +515,53 @@ s3LogFileStorage:
       # Example:
       #   eks.amazonaws.com/role-arn: "arn:aws:iam::123456789012:role/olake-s3-log-storage-role"
       annotations: {}
+
+# -- In-cluster MinIO. Runs as a single pod, so it is a single point of failure.
+# Used when global.logFileStorageMode is "s3". Not recommended for production; set enabled to false and
+# use `s3LogFileStorage.external` instead.
+# Endpoint and credentials secret are managed by the chart.
+minio:
+  enabled: true
+  auth:
+    # -- MinIO root credentials, also used by OLake as OLAKE_S3_* keys.
+    # Override rootPassword for any non-local environment.
+    rootUser: "olake"
+    rootPassword: "password"
+  persistence:
+    # -- Backing volume size (uses global.storageClass when set)
+    size: 20Gi
+  image:
+    repository: olakego/minio
+    tag: RELEASE.2025-04-03T14-56-28Z
+    pullPolicy: IfNotPresent
+
+  # -- MinIO resource requirements (optional overrides)
+  # Defaults: requests: cpu=250m, memory=256Mi ; limits: cpu=500m, memory=512Mi
+  resources: {}
+
+  # -- Pod scheduling constraints
+  nodeSelector: {}
+
+  # -- Tolerations for pod assignment
+  tolerations: []
+
+  # -- Affinity settings for pod assignment
+  affinity: {}
+
+  # -- Additional pod annotations
+  podAnnotations: {}
+
+  # -- Additional pod labels
+  podLabels: {}
+
+  # -- MinIO security context
+  # Example customizations:
+  # securityContext:
+  #   runAsNonRoot: true
+  #   runAsUser: 1000
+  #   runAsGroup: 1000
+  #   fsGroup: 1000
+  securityContext: {}
 
 # DEPRECATED: NFS shared storage. Currently default. Will be removed at end of 2026.
 # Switch to S3: set global.logFileStorageMode: "s3" and configure s3LogFileStorage.

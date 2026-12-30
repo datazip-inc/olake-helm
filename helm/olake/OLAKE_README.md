@@ -9,7 +9,7 @@
 
 # OLake Helm Chart
 
-![Version: 0.0.41](https://img.shields.io/badge/Version-0.0.41-informational?style=flat-square)  ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)  ![AppVersion: 0.3.11](https://img.shields.io/badge/AppVersion-0.3.11-informational?style=flat-square)
+![Version: 0.0.42](https://img.shields.io/badge/Version-0.0.42-informational?style=flat-square)  ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)  ![AppVersion: 0.3.11](https://img.shields.io/badge/AppVersion-0.3.11-informational?style=flat-square)
 
 A Helm chart for OLake UI - Fastest open-source tool for replicating Databases to Apache Iceberg or Data Lakehouse
 
@@ -134,6 +134,16 @@ Settings for shared file and log storage between the worker and connector pods. 
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
+| `minio` | `object` | `{"affinity":{},"auth":{"rootPassword":"password","rootUser":"olake"},"enabled":true,"image":{"pullPolicy":"IfNotPresent","repository":"olakego/minio","tag":"RELEASE.2025-04-03T14-56-28Z"},"nodeSelector":{},"persistence":{"size":"20Gi"},"podAnnotations":{},"podLabels":{},"resources":{},"securityContext":{},"tolerations":[]}` | In-cluster MinIO. Runs as a single pod, so it is a single point of failure. Used when global.logFileStorageMode is "s3". Not recommended for production; set enabled to false and use `s3LogFileStorage.external` instead. Endpoint and credentials secret are managed by the chart. |
+| `minio.affinity` | `object` | `{}` | Affinity settings for pod assignment |
+| `minio.auth.rootUser` | `string` | `"olake"` | MinIO root credentials, also used by OLake as OLAKE_S3_* keys. Override rootPassword for any non-local environment. |
+| `minio.nodeSelector` | `object` | `{}` | Pod scheduling constraints |
+| `minio.persistence.size` | `string` | `"20Gi"` | Backing volume size (uses global.storageClass when set) |
+| `minio.podAnnotations` | `object` | `{}` | Additional pod annotations |
+| `minio.podLabels` | `object` | `{}` | Additional pod labels |
+| `minio.resources` | `object` | `{}` | MinIO resource requirements (optional overrides) Defaults: requests: cpu=250m, memory=256Mi ; limits: cpu=500m, memory=512Mi |
+| `minio.securityContext` | `object` | `{}` | MinIO security context Example customizations: securityContext:   runAsNonRoot: true   runAsUser: 1000   runAsGroup: 1000   fsGroup: 1000 |
+| `minio.tolerations` | `list` | `[]` | Tolerations for pod assignment |
 | `nfsServer.affinity` | `object` | `{}` | Affinity settings for pod assignment |
 | `nfsServer.enabled` | `bool` | `true` | Enable NFS server deployment with dynamic provisioning IMPORTANT: NFS components are created once and persist across helm operations. They will NOT be deleted on 'helm uninstall' or modified on 'helm upgrade'. This ensures data persistence but requires manual management for updates. |
 | `nfsServer.external` | `object` | `{"deletePVCOnUninstall":false,"name":"","size":"20Gi","storageClass":""}` | External storage configuration (used when enabled: false) When disabled, you must provide an existing ReadWriteMany (RWX) supported StorageClass  CLOUD PROVIDER GUIDES FOR RWX STORAGECLASS:  AWS EFS: Use the Amazon EFS CSI driver with 'efs.csi.aws.com' provisioner See: https://github.com/kubernetes-sigs/aws-efs-csi-driver  Azure Files: Use 'azurefile' StorageClass with 'kubernetes.io/azure-file' provisioner See: https://docs.microsoft.com/en-us/azure/aks/azure-files-csi  GCP Filestore: Use Google Cloud Filestore CSI driver with 'filestore.csi.storage.gke.io' provisioner See: https://cloud.google.com/filestore/docs/csi-driver |
@@ -156,16 +166,6 @@ Settings for shared file and log storage between the worker and connector pods. 
 | `s3LogFileStorage.external.existingSecret` | `string` | `""` | Secret with static credentials. Not needed when role.enabled is true. For GCS, use HMAC keys. kubectl create secret generic s3-log-file-storage-secret \   --from-literal=OLAKE_S3_ACCESS_KEY_ID=<your-access-key-id> \   --from-literal=OLAKE_S3_SECRET_ACCESS_KEY=<your-secret-access-key> |
 | `s3LogFileStorage.external.role` | `object` | `{"annotations":{},"enabled":false}` | IAM role auth for AWS S3 (EKS IRSA or EKS Pod Identity) instead of a secret. |
 | `s3LogFileStorage.external.role.annotations` | `object` | `{}` | IRSA only; leave empty for EKS Pod Identity. Added to the worker, job and Fusion service accounts. Example:   eks.amazonaws.com/role-arn: "arn:aws:iam::123456789012:role/olake-s3-log-storage-role" |
-| `s3LogFileStorage.minio` | `object` | `{"affinity":{},"auth":{"rootPassword":"password","rootUser":"olake"},"enabled":true,"image":{"pullPolicy":"IfNotPresent","repository":"olakego/minio","tag":"RELEASE.2025-04-03T14-56-28Z"},"nodeSelector":{},"persistence":{"size":"20Gi"},"podAnnotations":{},"podLabels":{},"resources":{},"securityContext":{},"tolerations":[]}` | In-cluster MinIO. Runs as a single pod, so it is a single point of failure. Not recommended for production; use `external` instead. Endpoint and credentials secret are managed by the chart. |
-| `s3LogFileStorage.minio.affinity` | `object` | `{}` | Affinity settings for pod assignment |
-| `s3LogFileStorage.minio.auth.rootUser` | `string` | `"olake"` | MinIO root credentials, also used by OLake as OLAKE_S3_* keys. Override rootPassword for any non-local environment. |
-| `s3LogFileStorage.minio.nodeSelector` | `object` | `{}` | Pod scheduling constraints |
-| `s3LogFileStorage.minio.persistence.size` | `string` | `"20Gi"` | Backing volume size (uses global.storageClass when set) |
-| `s3LogFileStorage.minio.podAnnotations` | `object` | `{}` | Additional pod annotations |
-| `s3LogFileStorage.minio.podLabels` | `object` | `{}` | Additional pod labels |
-| `s3LogFileStorage.minio.resources` | `object` | `{}` | MinIO resource requirements (optional overrides) Defaults: requests: cpu=250m, memory=256Mi ; limits: cpu=500m, memory=512Mi |
-| `s3LogFileStorage.minio.securityContext` | `object` | `{}` | MinIO security context Example customizations: securityContext:   runAsNonRoot: true   runAsUser: 1000   runAsGroup: 1000   fsGroup: 1000 |
-| `s3LogFileStorage.minio.tolerations` | `list` | `[]` | Tolerations for pod assignment |
 | `s3LogFileStorage.prefix` | `string` | `""` | Optional key prefix inside the bucket |
 | `s3LogFileStorage.region` | `string` | `"us-east-1"` | Required by OLake. MinIO accepts any value; for AWS S3 use the bucket's region. |
 

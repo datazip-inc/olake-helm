@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help docs docs-check lint test dist docker
+.PHONY: help docs docs-check deps lint test dist docker
 
 # Comma-separated, same format as buildx --platform. Defaults to DOCKER_DEFAULT_PLATFORM, which
 # docker builds also follow, then to this machine's arch; the release workflow sets
@@ -14,17 +14,21 @@ comma := ,
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  %-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-docs: ## Regenerate helm/olake/OLAKE_README.md from values.yaml
+docs: ## Regenerate the values references from values.yaml
 	@./scripts/helm-docs.sh
 
-docs-check: docs ## Fail if helm/olake/OLAKE_README.md is out of date (run by CI)
-	@git diff --exit-code helm/olake/OLAKE_README.md || \
-		{ echo "helm/olake/OLAKE_README.md is out of date. Run 'make docs' and commit the result." >&2; exit 1; }
+docs-check: docs ## Fail if a values reference is out of date (run by CI)
+	@git diff --exit-code helm/olake/OLAKE_README.md helm/common/*/README.md || \
+		{ echo "A values reference is out of date. Run 'make docs' and commit the result." >&2; exit 1; }
 
-lint: ## Lint the chart with helm lint
-	@helm lint helm/olake
+# helm needs the charts of helm/common inside helm/olake/charts before it can render olake.
+deps: ## Copy the charts of helm/common into the olake chart
+	@helm dependency update --skip-refresh helm/olake >/dev/null
 
-test: ## Run chart unit tests (needs the helm-unittest plugin)
+lint: deps ## Lint the charts with helm lint
+	@helm lint helm/common/* helm/olake
+
+test: deps ## Run chart unit tests (needs the helm-unittest plugin)
 	@helm unittest helm/olake
 
 # One worker binary per PLATFORM in worker/dist/<os>/<arch>/. The worker Dockerfile only

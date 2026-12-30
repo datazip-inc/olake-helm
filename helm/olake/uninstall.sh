@@ -369,6 +369,6 @@ fi
 
 echo ""
 print_info "To reinstall OLake, run:"
-echo "  helm install olake ./helm/olake -n $NAMESPACE --create-namespace"
+echo "  helm install olake olake/olake -n $NAMESPACE --create-namespace"
 echo ""
 

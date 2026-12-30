@@ -1,60 +1,61 @@
-{{- if and .Values.s3LogFileStorage.minio.enabled (eq (include "olake.storageMode" .) "s3") }}
+{{- define "minio.statefulset" -}}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  name: {{ include "olake.minio.serviceName" . }}
-  namespace: {{ include "olake.namespace" . }}
+  name: {{ .name }}
+  namespace: {{ .root.Release.Namespace }}
   labels:
-    app.kubernetes.io/name: {{ include "olake.name" . }}-minio
-    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/name: {{ .nameLabel }}
+    app.kubernetes.io/instance: {{ .root.Release.Name }}
     app.kubernetes.io/component: minio
-    {{- include "olake.labels" . | nindent 4 }}
+    app.kubernetes.io/managed-by: {{ .root.Release.Service }}
+    olake.io/part-of: olake
 spec:
-  serviceName: {{ include "olake.minio.serviceName" . }}
+  serviceName: {{ .name }}
   replicas: 1
   selector:
     matchLabels:
-      app.kubernetes.io/name: {{ include "olake.name" . }}-minio
-      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/name: {{ .nameLabel }}
+      app.kubernetes.io/instance: {{ .root.Release.Name }}
       app.kubernetes.io/component: minio
   template:
     metadata:
       annotations:
-        {{- with .Values.s3LogFileStorage.minio.podAnnotations }}
+        {{- with .root.Values.minio.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
       labels:
-        app.kubernetes.io/name: {{ include "olake.name" . }}-minio
-        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/name: {{ .nameLabel }}
+        app.kubernetes.io/instance: {{ .root.Release.Name }}
         app.kubernetes.io/component: minio
-        {{- with .Values.s3LogFileStorage.minio.podLabels }}
+        {{- with .root.Values.minio.podLabels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
     spec:
-      {{- with .Values.s3LogFileStorage.minio.nodeSelector }}
+      {{- with .root.Values.minio.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with .Values.s3LogFileStorage.minio.affinity }}
+      {{- with .root.Values.minio.affinity }}
       affinity:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with .Values.s3LogFileStorage.minio.tolerations }}
+      {{- with .root.Values.minio.tolerations }}
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with .Values.global.imagePullSecrets }}
+      {{- with .root.Values.global.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with .Values.s3LogFileStorage.minio.securityContext }}
+      {{- with .root.Values.minio.securityContext }}
       securityContext:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       containers:
       - name: minio
-        image: "{{ include "olake.registryBase" . }}/{{ .Values.s3LogFileStorage.minio.image.repository }}:{{ .Values.s3LogFileStorage.minio.image.tag }}"
-        imagePullPolicy: {{ .Values.s3LogFileStorage.minio.image.pullPolicy }}
+        image: "{{ .root.Values.global.env.CONTAINER_REGISTRY_BASE | default "docker.io" }}/{{ .root.Values.minio.image.repository }}:{{ .root.Values.minio.image.tag }}"
+        imagePullPolicy: {{ .root.Values.minio.image.pullPolicy }}
         ports:
         - name: api
           containerPort: 9000
@@ -68,12 +69,12 @@ spec:
         - name: MINIO_ROOT_USER
           valueFrom:
             secretKeyRef:
-              name: {{ include "olake.minio.secretName" . }}
+              name: {{ .secretName }}
               key: OLAKE_S3_ACCESS_KEY_ID
         - name: MINIO_ROOT_PASSWORD
           valueFrom:
             secretKeyRef:
-              name: {{ include "olake.minio.secretName" . }}
+              name: {{ .secretName }}
               key: OLAKE_S3_SECRET_ACCESS_KEY
         volumeMounts:
         - name: minio-data
@@ -100,7 +101,7 @@ spec:
           "requests" (dict "cpu" "250m" "memory" "256Mi")
           "limits" (dict "cpu" "500m" "memory" "512Mi")
         }}
-        {{- $resources := mergeOverwrite $defaultResources (.Values.s3LogFileStorage.minio.resources | default dict) }}
+        {{- $resources := mergeOverwrite $defaultResources (.root.Values.minio.resources | default dict) }}
         resources:
           {{- toYaml $resources | nindent 10 }}
   volumeClaimTemplates:
@@ -111,8 +112,8 @@ spec:
         - ReadWriteOnce
       resources:
         requests:
-          storage: {{ .Values.s3LogFileStorage.minio.persistence.size | default "20Gi" }}
-      {{- if .Values.global.storageClass }}
-      storageClassName: {{ .Values.global.storageClass }}
+          storage: {{ .root.Values.minio.persistence.size | default "20Gi" }}
+      {{- if .root.Values.global.storageClass }}
+      storageClassName: {{ .root.Values.global.storageClass }}
       {{- end }}
 {{- end }}

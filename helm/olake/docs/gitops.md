@@ -17,7 +17,7 @@ olakeUI:
 ```
 
 ```bash
-helm upgrade --install olake ./helm/olake -f my-values.yaml
+helm upgrade --install olake olake/olake -f my-values.yaml
 ```
 
 This sets `OLAKE_GITOPS_MODE=kubernetes` and `POD_NAMESPACE` on the olake-ui Deployment.

@@ -279,7 +279,7 @@ kubectl get clusterrolebinding | grep olake
 After uninstallation, you can reinstall OLake:
 
 ```bash
-helm install olake ./helm/olake -n olake --create-namespace
+helm install olake olake/olake -n olake --create-namespace
 ```
 
 If you kept PVCs during uninstall, the new installation will try to use them.

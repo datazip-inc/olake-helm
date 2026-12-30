@@ -47,7 +47,7 @@ Two switches decide what the chart installs.
 
 When `fusion.enabled` is not set, Fusion is installed on new installs, but `helm upgrade` of a release that does not have Fusion yet keeps it without Fusion. The chart checks the cluster for this, so `helm template` and Argo CD (which render without the cluster) always get Fusion unless `fusion.enabled: false` is set. The same applies to client-side `helm upgrade --dry-run` and helm-diff: they show Fusion being added when the real upgrade does not add it (`helm upgrade --dry-run=server` is accurate). Changing `fullnameOverride` or `nameOverride` on upgrade, with `fusion.enabled` not set, removes Fusion. Set `fusion.enabled` explicitly to avoid both.
 
-Fusion keeps its run logs in the same storage as OLake, in every mode: `global.logFileStorageMode: nfs` puts them on the shared NFS volume, and `s3` puts them in S3, which is the built-in MinIO unless `s3LogFileStorage.minio.enabled: false` with your own S3 details (see [Shared Storage Configuration](#shared-storage-configuration)). Maintenance-only installs therefore still install the NFS server (NFS mode) or MinIO (S3 mode). Without olake-workers nothing deletes old Fusion logs, so for long-running installs use S3 with a bucket lifecycle rule on the `fusion/logs/` prefix. Maintenance-only installs need olake-ui v0.10.0 or later (see [Prerequisites](#prerequisites)).
+Fusion keeps its run logs in the same storage as OLake, in every mode: `global.logFileStorageMode: nfs` puts them on the shared NFS volume, and `s3` puts them in S3, which is the built-in MinIO unless `minio.enabled: false` with your own S3 details (see [Shared Storage Configuration](#shared-storage-configuration)). Maintenance-only installs therefore still install the NFS server (NFS mode) or MinIO (S3 mode). Without olake-workers nothing deletes old Fusion logs, so for long-running installs use S3 with a bucket lifecycle rule on the `fusion/logs/` prefix. Maintenance-only installs need olake-ui v0.10.0 or later (see [Prerequisites](#prerequisites)).
 
 Fusion's database (`fusion`, or `fusion_database` for external PostgreSQL) is created at startup when it does not exist, on the built-in or an external PostgreSQL. Creating it needs the PostgreSQL user to have permission to create databases; if it does not, create the database yourself.
 
@@ -404,13 +404,13 @@ OLake can store job config and log files in S3-compatible storage. For productio
 global:
   logFileStorageMode: "s3"
 
+# 1. The development MinIO server is disabled
+minio:
+  enabled: false
+
 s3LogFileStorage:
   bucket: "olake"
   region: "us-east-1"
-
-  # 1. The development MinIO server is disabled
-  minio:
-    enabled: false
 
   # 2. Hosted / external S3
   external:
@@ -428,7 +428,7 @@ kubectl create secret generic s3-log-file-storage-secret \
 
 For IAM role auth (EKS IRSA or EKS Pod Identity) instead of static keys, set `s3LogFileStorage.external.role.enabled: true`. For IRSA, also add the role ARN under `s3LogFileStorage.external.role.annotations`; for Pod Identity, leave it empty. `existingSecret` is not required in either case.
 
-**Note:** For development and quick starts, in-cluster MinIO is included and used when `s3LogFileStorage.minio.enabled: true` (the default). This provides an out-of-the-box S3 solution without any external dependencies. However, because this server runs as a single pod, it represents a single point of failure and is not recommended for production use.
+**Note:** For development and quick starts, in-cluster MinIO is included and used when `minio.enabled: true` (the default). This provides an out-of-the-box S3 solution without any external dependencies. However, because this server runs as a single pod, it represents a single point of failure and is not recommended for production use.
 
 **Fusion:** When `global.logFileStorageMode` is `s3`, Fusion uses the same `s3LogFileStorage` bucket and credentials: it uploads each run's logs once the run completes: compaction runs to `<prefix>/fusion/logs/optimization/<processId>.log`, snapshot expiry runs to `<prefix>/fusion/logs/cleanup/<processId>.log`. It needs a Fusion image with S3 log storage support. With IRSA, the S3 role is added to the Fusion service account; if `fusion.serviceAccount.annotations` sets its own role (for example for Glue), that role is used instead and must also grant access to the log bucket.
 
@@ -878,6 +878,30 @@ The uninstallation script performs the following cleanup steps:
 8. Deletes ClusterRole and ClusterRoleBinding
 9. Cleans up any remaining ConfigMaps, Secrets, Services, Deployments, StatefulSets and Jobs
 10. Deletes the namespace (unless --keep-namespace is specified)
+
+## Migrating to v0.0.42
+
+The settings of the built-in MinIO moved from `s3LogFileStorage.minio` to a top-level `minio` key, with the same names. An upgrade that still sets the old key stops with an error and changes nothing in the cluster.
+
+```yaml
+# Before
+s3LogFileStorage:
+  minio:
+    enabled: false
+
+# Now
+minio:
+  enabled: false
+```
+
+If you upgrade with `--reset-then-reuse-values` or `--reuse-values`, the old key comes from the previous release. Set the new one and clear the old one:
+
+```bash
+helm upgrade olake olake/olake -n olake --reset-then-reuse-values \
+  --set minio.enabled=false --set s3LogFileStorage.minio=null
+```
+
+Keep `minio.auth` the same as before. PostgreSQL and MinIO keep their names and volumes, so their data stays.
 
 ## Migrating to v0.0.12
 
