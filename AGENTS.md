@@ -44,7 +44,7 @@ start, the worker sets `IS_AI_AGENT=true` and `AI_AGENT_NAME=<agent name>` on th
 syncs are not counted.
 
 Apart from the usage stats, the header changes only what a sync call returns. If the job already has a
-run going, the call returns a 500 with `a sync is already running`; without the header it returns a 200.
+run going, the call returns a 409 with `a sync is already running`; without the header it returns a 200.
 Neither starts a second run. All the errors are under Job Sync in the API reference below.
 
 - Any non-empty value counts; use your own name (`claude-code`, `cursor`, `codex`).
