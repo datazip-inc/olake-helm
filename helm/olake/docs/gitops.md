@@ -2,7 +2,7 @@
 
 Manage OLake sources, destinations, jobs, and stream selections as labelled **ConfigMaps**. The reconciler runs inside **olake-ui** when GitOps is enabled.
 
-Operator source code and API docs live in [olake-ui](https://github.com/datazip-inc/olake-ui) (`server/internal/gitops/`, `docs/gitops/`).
+Operator source code and API docs live in [olake-ui](https://github.com/datazip-inc/olake-ui) (`server/internal/gitops/`; its [README](https://github.com/datazip-inc/olake-ui/blob/master/server/internal/gitops/README.md) documents the manifests and lifecycle).
 
 ## Enable in Helm
 
@@ -48,10 +48,11 @@ Alert on the `olake.io/indicator=true` label, or on `SyncFailed` events.
 Keep managed ConfigMap and Secret names at 63 characters or fewer, and distinct within their first 38 characters.
 The Pod's `olake.io/resource` label holds the full name, and Kubernetes rejects a label value over 63 characters, so a longer name gets no indicator (its status is still `Failed`).
 The `<name>` part is cut to fit 63 characters.
+
 ## Argo CD / Flux
 
 1. Sync OLake Helm release with `gitops.enabled: true`.
-2. Apply labelled ConfigMap manifests from [examples/gitops/](./examples/gitops/). Do not use sync waves — the Job reconciler waits for Source, Destination, and Streams.
+2. Apply labelled ConfigMap manifests from [examples/gitops/](../examples/gitops/). Do not use sync waves: the Job reconciler waits for Source, Destination, and Streams.
 3. **TODO:** Add tool-specific health checks (Argo CD Lua, Flux) keyed off `metadata.annotations.olake.io/phase` on managed ConfigMaps.
 
 Status lives in annotations: `olake.io/phase`, `olake.io/message`, `olake.io/entity-id`, `olake.io/observed-hash`. Kubernetes Events are emitted with reason `Synced` or `SyncFailed`.
@@ -83,4 +84,4 @@ global:
 | Indicator Pod but no `SyncFailed` event | Worker logs (`record indicator pod event failed`); worker RBAC includes `events` create |
 | Phase Failed | `kubectl describe configmap <name>` → `olake.io/message` annotation |
 
-See [olake-ui docs/gitops](https://github.com/datazip-inc/olake-ui/blob/master/docs/gitops/README.md) for manifest shapes and lifecycle details.
+See the [olake-ui GitOps README](https://github.com/datazip-inc/olake-ui/blob/master/server/internal/gitops/README.md) for manifest shapes and lifecycle details.

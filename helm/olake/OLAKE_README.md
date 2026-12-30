@@ -218,7 +218,7 @@ Configurations for the underlying workflow orchestration engine (Temporal) and m
 
 ## Optional Add-ons (Fusion & Elasticsearch)
 
-Settings for optional components including Fusion (Apache Amoro for Iceberg compaction) and Elasticsearch (for Temporal advanced visibility).
+Settings for Fusion (Apache Amoro for Iceberg compaction, installed by default on new installs; turn it off with `fusion.enabled: false`) and Elasticsearch (optional Temporal visibility store, disabled by default; Temporal uses PostgreSQL otherwise).
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|

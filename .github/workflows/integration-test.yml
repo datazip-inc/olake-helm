@@ -5,12 +5,16 @@ on:
       - master
     paths:
       - 'worker/**'
+      - '!worker/**/*.md'
+      - 'Makefile'
       - '.github/workflows/integration-test.yml'
   pull_request:
     branches:
       - '*'
     paths:
       - 'worker/**'
+      - '!worker/**/*.md'
+      - 'Makefile'
       - '.github/workflows/integration-test.yml'
 
 permissions:
@@ -60,6 +64,11 @@ jobs:
       - name: Download Go dependencies
         working-directory: ./worker
         run: go mod download
+
+      # The test builds the worker image from the local Dockerfile, which only copies a prebuilt
+      # binary. `make dist` builds it for this runner's architecture (the Docker-in-Docker host).
+      - name: Build worker binary
+        run: make dist
 
       - name: Run Docker In Docker Container Tests
         working-directory: ./worker

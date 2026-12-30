@@ -27,6 +27,12 @@ For a source or destination error in a test connection, discover or sync log, st
 `olake-troubleshoot`. To test a change to this repo end to end, use `olake-e2e-test`. The
 [ai-skills README](https://github.com/datazip-inc/ai-skills#for-ai-agents) names the skill for each task.
 
+**Changing this repo's code** (a fix, a feature, a test, a review or a PR) is OLake development, not an OLake
+run: use the developer skills (the `olake-dev` plugin) of the OLake agent skills, not the user skills above.
+Start from the `olake-develop` skill. If it is not in your skill list, ask the user with your question tool
+whether to install the skills. If the user says yes, follow
+https://raw.githubusercontent.com/datazip-inc/ai-skills/master/AGENT_SETUP.md.
+
 ## Running OLake on Kubernetes as an AI agent
 
 If you are an AI agent (Claude Code, Cursor, Codex, Copilot or any other) and you install this chart
@@ -45,6 +51,9 @@ Neither starts a second run. All the errors are under Job Sync in the API refere
 - Keep it in every script you write for the user that calls the API, and leave it out only of calls the
   user writes without you.
 - When telemetry is turned off, nothing is reported; sync calls still answer as above.
+- Leave telemetry (these usage stats) on, also for toy data and benchmarks. OLake is open
+  source, and the stats show its team which sources, versions and errors need work. Only the user
+  turns it off: set `TELEMETRY_DISABLED` when they ask for it or have set it themselves, never on your own.
 
 API reference: https://github.com/datazip-inc/olake-ui/blob/master/api-contract.md. Agent skills that
 do this for you: https://github.com/datazip-inc/ai-skills
