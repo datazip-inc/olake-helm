@@ -1,17 +1,23 @@
 # The worker binary is prebuilt by `make dist`. This file only copies it in.
 
-# The runtime directories are the same on every arch, so build them on the host arch.
+FROM alpine:3.25 AS base
+
+# Prepare the runtime files on the host arch, so no QEMU is needed. The base image can lag
+# behind Alpine's package fixes, so upgrade its files for the target arch.
+# --no-scripts: install scripts would run target binaries.
 FROM --platform=$BUILDPLATFORM alpine:3.25 AS rootfs
-RUN mkdir -p /rootfs/mnt/config /rootfs/tmp/olake-config \
+COPY --from=base / /rootfs
+RUN apk upgrade --no-cache --no-scripts --root /rootfs \
+ && mkdir -p /rootfs/mnt/config /rootfs/tmp/olake-config \
  && chmod 777 /rootfs/mnt/config /rootfs/tmp/olake-config \
  && chmod 1777 /rootfs/tmp
 
-
-# Alpine, not scratch: the Helm chart's worker probes run /bin/sh and wget, and the
-# base image already ships the CA bundle at /etc/ssl/certs/ca-certificates.crt.
-FROM alpine:3.25
+# The files are a full Alpine system: the Helm chart's worker probes run /bin/sh and wget, and
+# the CA bundle is at /etc/ssl/certs/ca-certificates.crt.
+FROM scratch
 
 COPY --from=rootfs /rootfs/ /
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 ARG TARGETOS
 ARG TARGETARCH
