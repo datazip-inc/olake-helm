@@ -1,4 +1,4 @@
-{{- if eq (include "olake.fusionEnabled" .) "true" }}
+{{- define "fusion.optimizer" }}
 {{/*
   The Spark optimizer. The pod runs spark-submit in client mode, so the pod itself is the Spark
   driver and Kubernetes owns its lifecycle: it is restarted when it dies, and rolled out when the
@@ -9,17 +9,17 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "olake.fullname" . }}-fusion-optimizer
-  namespace: {{ include "olake.namespace" . }}
+  name: {{ $.name }}-optimizer
+  namespace: {{ $.root.Release.Namespace }}
   labels:
-    app.kubernetes.io/name: {{ include "olake.name" . }}-fusion
-    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/name: {{ $.nameLabel }}
+    app.kubernetes.io/instance: {{ $.root.Release.Name }}
     app.kubernetes.io/component: fusion-optimizer
 spec:
   clusterIP: None
   selector:
-    app.kubernetes.io/name: {{ include "olake.name" . }}-fusion
-    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/name: {{ $.nameLabel }}
+    app.kubernetes.io/instance: {{ $.root.Release.Name }}
     app.kubernetes.io/component: fusion-optimizer
   ports:
     - name: driver-rpc
@@ -32,11 +32,11 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "olake.fullname" . }}-fusion-optimizer
-  namespace: {{ include "olake.namespace" . }}
+  name: {{ $.name }}-optimizer
+  namespace: {{ $.root.Release.Namespace }}
   labels:
-    app.kubernetes.io/name: {{ include "olake.name" . }}-fusion
-    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/name: {{ $.nameLabel }}
+    app.kubernetes.io/instance: {{ $.root.Release.Name }}
     app.kubernetes.io/component: fusion-optimizer
 spec:
   replicas: 1
@@ -44,54 +44,54 @@ spec:
     type: RollingUpdate
   selector:
     matchLabels:
-      app.kubernetes.io/name: {{ include "olake.name" . }}-fusion
-      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/name: {{ $.nameLabel }}
+      app.kubernetes.io/instance: {{ $.root.Release.Name }}
       app.kubernetes.io/component: fusion-optimizer
   template:
     metadata:
       annotations:
         # Any change to the optimizer's own configuration rolls the driver pod. An ams-only
         # setting change does not, because it lives in a different ConfigMap.
-        checksum/config: {{ include (print $.Template.BasePath "/fusion/optimizer-configmap.yaml") . | sha256sum }}
-        {{- with .Values.global.podAnnotations }}
+        checksum/config: {{ include "fusion.optimizerConfigmap" . | printf "%s\n" | sha256sum }}
+        {{- with $.root.Values.global.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
       labels:
-        app.kubernetes.io/name: {{ include "olake.name" . }}-fusion
-        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/name: {{ $.nameLabel }}
+        app.kubernetes.io/instance: {{ $.root.Release.Name }}
         app.kubernetes.io/component: fusion-optimizer
         olake.io/workload: fusion-master
     spec:
-      serviceAccountName: {{ include "olake.fusionServiceAccountName" . }}
-      {{- with .Values.imagePullSecrets }}
+      serviceAccountName: {{ $.serviceAccountName }}
+      {{- with $.root.Values.global.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with (.Values.fusion.optimizer.nodeSelector | default .Values.fusion.nodeSelector) }}
+      {{- with ($.values.optimizer.nodeSelector | default $.values.nodeSelector) }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with (.Values.fusion.optimizer.tolerations | default .Values.fusion.tolerations) }}
+      {{- with ($.values.optimizer.tolerations | default $.values.tolerations) }}
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with (.Values.fusion.optimizer.affinity | default .Values.fusion.affinity) }}
+      {{- with ($.values.optimizer.affinity | default $.values.affinity) }}
       affinity:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       volumes:
         - name: optimizer-config
           configMap:
-            name: {{ include "olake.fullname" . }}-fusion-optimizer-config
-        {{- if eq (include "olake.storageMode" .) "nfs" }}
+            name: {{ $.name }}-optimizer-config
+        {{- if eq $.storage.mode "nfs" }}
         - name: shared-storage
           persistentVolumeClaim:
-            claimName: {{ include "olake.sharedStoragePVC" . }}
+            claimName: {{ $.storage.claim }}
         {{- end }}
       containers:
         - name: optimizer
-          image: "{{ include "olake.registryBase" . }}/{{ .Values.fusion.optimizer.spark.image.repository }}:{{ .Values.fusion.optimizer.spark.image.tag }}"
-          imagePullPolicy: {{ .Values.fusion.optimizer.spark.image.pullPolicy }}
+          image: "{{ include "fusion.registryBase" $.root }}/{{ $.values.optimizer.spark.image.repository }}:{{ $.values.optimizer.spark.image.tag }}"
+          imagePullPolicy: {{ $.values.optimizer.spark.image.pullPolicy }}
           ports:
             - name: driver-rpc
               containerPort: 7078
@@ -104,7 +104,7 @@ spec:
             - name: optimizer-config
               mountPath: /usr/local/amoro/conf/executor-pod-template.yaml
               subPath: executor-pod-template.yaml
-            {{- if eq (include "olake.storageMode" .) "nfs" }}
+            {{- if eq $.storage.mode "nfs" }}
             - name: shared-storage
               mountPath: /data/fusion-logs
               subPath: fusion-logs
@@ -118,15 +118,15 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
-            {{- if eq (include "olake.storageMode" .) "nfs" }}
+            {{- if eq $.storage.mode "nfs" }}
             - name: LOG_DIR
               value: "/data/fusion-logs"
             {{- end }}
-            {{- range $key, $value := .Values.global.env }}
+            {{- range $key, $value := $.root.Values.global.env }}
             - name: {{ $key }}
               value: {{ $value | quote }}
             {{- end }}
-            {{- range $key, $value := .Values.fusion.env }}
+            {{- range $key, $value := $.values.env }}
             - name: {{ $key }}
               value: {{ $value | quote }}
             {{- end }}
@@ -144,19 +144,19 @@ spec:
             - spark.kubernetes.driver.pod.name=$(POD_NAME)
             - --class
             - org.apache.amoro.optimizer.spark.SparkOptimizer
-            - {{ .Values.fusion.optimizer.spark.jobUri | quote }}
+            - {{ $.values.optimizer.spark.jobUri | quote }}
             - -a
-            - thrift://{{ include "olake.fullname" . }}-fusion-optimizing.{{ include "olake.namespace" . }}.svc.cluster.local:1261
+            - thrift://{{ $.name }}-optimizing.{{ $.root.Release.Namespace }}.svc.cluster.local:1261
             - -p
-            - {{ .Values.fusion.optimizer.spark.desiredParallelism | quote }}
+            - {{ $.values.optimizer.spark.desiredParallelism | quote }}
             - -g
             - spark-container
             - -id
-            - {{ include "olake.fullname" . }}-fusion-optimizer
+            - {{ $.name }}-optimizer
           {{- $defaultResources := dict
             "requests" (dict "memory" "2Gi" "cpu" "500m")
           }}
-          {{- $resources := mergeOverwrite $defaultResources (.Values.fusion.optimizer.resources | default dict) }}
+          {{- $resources := mergeOverwrite $defaultResources ($.values.optimizer.resources | default dict) }}
           resources:
             {{- toYaml $resources | nindent 12 }}
 {{- end }}

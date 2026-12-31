@@ -1,0 +1,115 @@
+{{- /* Generated into README.md by `make docs`. Edit this file, not README.md. */ -}}
+# OLake Fusion Helm Chart
+
+{{ template "chart.versionBadge" . }}
+
+Fusion compacts and maintains Apache Iceberg tables. It is the "Maintenance" page of OLake UI.
+
+The [`olake` chart](../olake/README.md) already includes Fusion, and that is all most installs need. Use this
+chart to run Fusion without OLake, or to upgrade and remove it separately from OLake.
+
+## Without OLake
+
+```bash
+helm repo add olake https://datazip-inc.github.io/olake-helm
+helm install fusion olake/fusion -n fusion --create-namespace
+```
+
+This installs:
+
+| Pod | Job |
+|---|---|
+| `fusion` | The Fusion server: REST API, schedules, run history |
+| `fusion-optimizer` | The Spark driver: takes work from the server and starts executor pods |
+| `fusion-postgresql` | Fusion's own data: catalogs, table settings, run history |
+| `fusion-minio` | The logs of each run |
+
+Executor pods do the compaction. They are created when there is work and removed when it is done. A node needs
+room for one: 4 GB plus about 10% overhead by default (`optimizer.spark.extraConfig`, `spark.executor.memory`).
+
+Outside of a local test, set your own `auth.adminUser.password`, `postgresql.auth.postgresPassword` and
+`minio.auth.rootPassword`, or use your own PostgreSQL and S3:
+
+```yaml
+auth:
+  existingSecret: fusion-login        # keys: username, password
+postgresql:
+  enabled: false
+  external:
+    existingSecret: fusion-postgres   # keys: host, port, fusion_database, username, password
+minio:
+  enabled: false
+s3LogFileStorage:
+  bucket: my-logs
+  region: eu-west-1
+  external:
+    existingSecret: fusion-s3         # keys: OLAKE_S3_ACCESS_KEY_ID, OLAKE_S3_SECRET_ACCESS_KEY
+```
+
+Fusion creates its database when it does not exist, which needs the `CREATEDB` permission. For an IAM role
+instead of S3 keys, set `s3LogFileStorage.external.role`.
+The bucket must exist already; the chart creates it only in its own MinIO.
+
+There is no web page without OLake UI. Use the REST API on port 1630 of the Service `fusion-rest`.
+
+## Next to OLake
+
+Set `olakeRelease`, and Fusion uses the PostgreSQL, the log storage and the login of that `olake` release,
+built-in or external. Both must be in the same namespace. The release needs `olake` chart 0.0.43 or later and
+the S3 log mode (`global.logFileStorageMode: s3`). A Fusion with logs on NFS cannot be separate.
+
+1. Point OLake UI at the separate Fusion. This also turns off the Fusion inside the `olake` chart:
+
+   ```bash
+   helm upgrade olake olake/olake -n olake --reset-then-reuse-values --set fusion.external.enabled=true
+   ```
+
+   If your values set `fusion.enabled: true`, also pass `--set fusion.enabled=false`.
+
+2. If OLake ran its own Fusion until now, wait until its pods are gone. This must print nothing:
+
+   ```bash
+   kubectl get pods -n olake -l app.kubernetes.io/instance=olake,app.kubernetes.io/name=olake-fusion
+   ```
+
+3. Install Fusion. `olakeRelease` is the name of the `olake` release:
+
+   ```bash
+   helm install fusion olake/fusion -n olake --set olakeRelease=olake
+   ```
+
+Catalogs, table settings, run history and logs of the old Fusion stay, because the new one uses the same
+database and log storage. Settings you had under `fusion.` in the `olake` chart have the same names here,
+without that prefix: `fusion.optimizer.spark.extraConfig` becomes `optimizer.spark.extraConfig`.
+
+Name the release `fusion`, or set `fusion.external.url` in the `olake` chart to the address that
+`helm install` prints. When OLake uses an IAM role for S3, set the role in `serviceAccount.annotations` too.
+
+> **Important:** never run two Fusion servers against the same database, and switch over while no
+> compaction is running. Syncs keep running the whole time.
+>
+> `helm install` refuses to run while another Fusion in the namespace uses the same database Secret.
+
+**Argo CD and `helm template`** render without the cluster, so they cannot see what OLake uses. They assume an
+`olake` release with the built-in PostgreSQL and MinIO, no name override, and the login in
+`olakeUI.initUser.adminUser`, and they do not make the checks above. For anything else, set
+`auth.existingSecret`, `postgresql.external` and `s3LogFileStorage.external` in this chart: these win over
+`olakeRelease`.
+
+To go back, run `helm uninstall fusion -n olake` and wait until its pods are gone. Then:
+
+```bash
+helm upgrade olake olake/olake -n olake --reset-then-reuse-values \
+  --set fusion.external.enabled=false --set fusion.enabled=true
+```
+
+## Uninstall
+
+```bash
+helm uninstall fusion -n fusion
+```
+
+The Iceberg tables stay, and so do the volumes of PostgreSQL and MinIO. With `olakeRelease`, the database and
+the logs belong to OLake and stay as well.
+
+{{ template "chart.valuesSection" . }}

@@ -1,0 +1,75 @@
+suite: Fusion inside olake and the separate fusion chart
+templates: [templates/fusion.yaml, templates/olake-ui/deployment.yaml]
+release: { name: olake, namespace: olake }
+tests:
+  # A changed name or selector replaces the resources of existing installs.
+  - it: keeps the names and labels of existing installs
+    template: templates/fusion.yaml
+    documentIndex: 9
+    asserts:
+      - equal: { path: metadata.name, value: olake-fusion }
+      - equal:
+          path: spec.selector.matchLabels
+          value: { app.kubernetes.io/name: olake-fusion, app.kubernetes.io/instance: olake, app.kubernetes.io/component: fusion }
+      - contains:
+          path: spec.template.spec.initContainers[0].env
+          content: { name: POSTGRES_HOST, valueFrom: { secretKeyRef: { name: olake-postgresql-secret, key: host } } }
+
+  - it: connects OLake UI to its own Fusion by default
+    template: templates/olake-ui/deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: OPTIMIZATION_BASE_URL, value: "http://olake-fusion-rest.olake.svc.cluster.local:1630" }
+
+  - it: gives the separate chart its external PostgreSQL, S3 and login
+    set:
+      fusion.external.enabled: true
+      global.logFileStorageMode: s3
+      minio.enabled: false
+      s3LogFileStorage.external.existingSecret: my-s3
+      postgresql: { enabled: false, external: { existingSecret: my-rds, secretKeys: { host: dbhost } } }
+      olakeUI.initUser: { existingSecret: my-login, secretKeys: { username: user, password: pass } }
+    asserts:
+      - hasDocuments: { count: 1 }
+        template: templates/fusion.yaml
+      - equal:
+          path: data
+          value:
+            release: olake
+            authSecret: my-login
+            authUsernameKey: user
+            authPasswordKey: pass
+            postgresqlSecret: my-rds
+            postgresqlHostKey: dbhost
+            postgresqlPortKey: port
+            postgresqlUsernameKey: username
+            postgresqlPasswordKey: password
+            postgresqlDatabaseKey: fusion_database
+            storageMode: s3
+            s3Secret: my-s3
+        template: templates/fusion.yaml
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: OPTIMIZATION_BASE_URL, value: "http://fusion-rest.olake.svc.cluster.local:1630" }
+        template: templates/olake-ui/deployment.yaml
+
+  - it: keeps the login Secret for the separate chart
+    template: templates/fusion.yaml
+    set: { fusion.external.enabled: true }
+    asserts:
+      - hasDocuments: { count: 2 }
+      - equal: { path: metadata.name, value: olake-fusion }
+        documentIndex: 1
+
+  - it: refuses both at once
+    template: templates/olake-ui/deployment.yaml
+    set: { fusion.enabled: true, fusion.external.enabled: true }
+    asserts:
+      - failedTemplate: { errorPattern: "fusion.enabled and fusion.external.enabled are both true" }
+
+  - it: renders with the values of a release from before fusion.external
+    template: templates/fusion.yaml
+    set: { fusion.external: null }
+    asserts:
+      - hasDocuments: { count: 12 }

@@ -37,12 +37,13 @@
 
 ### Install modes
 
-Two switches decide what the chart installs.
+These switches decide what the chart installs.
 
 | Mode | Values | Installs |
 | --- | --- | --- |
 | Ingestion + Maintenance (default for new installs) | none | Everything above |
 | Ingestion only | `fusion.enabled: false` | Everything except Fusion |
+| Separate Fusion | `fusion.external.enabled: true` | Everything except Fusion, with OLake UI connected to a Fusion installed with the [`fusion` chart](../fusion/README.md) |
 | Maintenance only (Fusion-only) | `ingestion.enabled: false` | OLake UI, PostgreSQL, Fusion, Spark optimizer, and the log storage (NFS server or MinIO). olake-workers and Temporal do not run |
 
 When `fusion.enabled` is not set, Fusion is installed on new installs, but `helm upgrade` of a release that does not have Fusion yet keeps it without Fusion. The chart checks the cluster for this, so `helm template` and Argo CD (which render without the cluster) always get Fusion unless `fusion.enabled: false` is set. The same applies to client-side `helm upgrade --dry-run` and helm-diff: they show Fusion being added when the real upgrade does not add it (`helm upgrade --dry-run=server` is accurate). Changing `fullnameOverride` or `nameOverride` on upgrade, with `fusion.enabled` not set, removes Fusion. Set `fusion.enabled` explicitly to avoid both.
@@ -878,6 +879,12 @@ The uninstallation script performs the following cleanup steps:
 8. Deletes ClusterRole and ClusterRoleBinding
 9. Cleans up any remaining ConfigMaps, Secrets, Services, Deployments, StatefulSets and Jobs
 10. Deletes the namespace (unless --keep-namespace is specified)
+
+## Upgrading to v0.0.43
+
+Fusion moved to its own chart, which `olake` includes. Nothing changes for existing installs: names, settings under `fusion.`, and data stay, and the Fusion pods do not restart because of the move. With `global.imagePullSecrets` set, the optimizer pod restarts once, because it now gets these secrets too.
+
+Maintenance-only installs (`ingestion.enabled: false`) no longer get the Services, configuration and service account of olake-workers and Temporal. `gitops.enabled` without ingestion now fails, because olake-ui does not start that way.
 
 ## Migrating to v0.0.42
 

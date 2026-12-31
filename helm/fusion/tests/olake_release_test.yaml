@@ -1,0 +1,109 @@
+suite: Fusion next to OLake (olakeRelease)
+templates: [templates/fusion.yaml, templates/postgresql.yaml, templates/minio.yaml]
+release: { name: fusion, namespace: olake }
+set: { olakeRelease: olake }
+tests:
+  - it: takes the external PostgreSQL, S3 and login of OLake, and installs none of its own
+    kubernetesProvider:
+      scheme: &scheme
+        v1/ConfigMap: { gvr: { version: v1, resource: configmaps }, namespaced: true }
+        v1/Pod: { gvr: { version: v1, resource: pods }, namespaced: true }
+      objects:
+        - &root { kind: ConfigMap, apiVersion: v1, metadata: { name: kube-root-ca.crt, namespace: olake } }
+        - &source
+          kind: ConfigMap
+          apiVersion: v1
+          metadata: { name: olake-fusion-source, namespace: olake }
+          data: &data
+            release: olake
+            authSecret: my-login
+            authUsernameKey: user
+            authPasswordKey: pass
+            postgresqlSecret: my-rds
+            postgresqlHostKey: dbhost
+            postgresqlPortKey: port
+            postgresqlUsernameKey: username
+            postgresqlPasswordKey: password
+            postgresqlDatabaseKey: fusion_database
+            storageMode: s3
+            s3Secret: my-s3
+        # Another component on the same Secret is no second Fusion.
+        - kind: Pod
+          apiVersion: v1
+          metadata: { name: olake-ui-1, namespace: olake, labels: { app.kubernetes.io/component: olake-ui, app.kubernetes.io/instance: olake } }
+          spec:
+            initContainers:
+              - name: wait
+                env: [{ name: POSTGRES_HOST, valueFrom: { secretKeyRef: { name: my-rds, key: dbhost } } }]
+    asserts:
+      - hasDocuments: { count: 0 }
+        template: templates/postgresql.yaml
+      - hasDocuments: { count: 0 }
+        template: templates/minio.yaml
+      - hasDocuments: { count: 11 }
+        template: templates/fusion.yaml
+      - contains:
+          path: spec.template.spec.initContainers[0].env
+          content: { name: POSTGRES_HOST, valueFrom: { secretKeyRef: { name: my-rds, key: dbhost } } }
+        template: templates/fusion.yaml
+        documentIndex: 8
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: AMS_ADMIN__USERNAME, valueFrom: { secretKeyRef: { name: my-login, key: user } } }
+        template: templates/fusion.yaml
+        documentIndex: 8
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: OLAKE_S3_BUCKET, valueFrom: { configMapKeyRef: { name: olake-global-env, key: OLAKE_S3_BUCKET } } }
+        template: templates/fusion.yaml
+        documentIndex: 8
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: OLAKE_S3_ACCESS_KEY_ID, valueFrom: { secretKeyRef: { name: my-s3, key: OLAKE_S3_ACCESS_KEY_ID } } }
+        template: templates/fusion.yaml
+        documentIndex: 8
+
+  - it: uses the names of a default release when it cannot look at the cluster
+    template: templates/fusion.yaml
+    documentIndex: 8
+    set: { olakeRelease: prod }
+    asserts:
+      - contains:
+          path: spec.template.spec.initContainers[0].env
+          content: { name: POSTGRES_HOST, valueFrom: { secretKeyRef: { name: prod-olake-postgresql-secret, key: host } } }
+
+  - it: fails when OLake keeps its logs on NFS
+    template: templates/fusion.yaml
+    kubernetesProvider:
+      scheme: *scheme
+      objects:
+        - *root
+        - { kind: ConfigMap, apiVersion: v1, metadata: { name: olake-fusion-source, namespace: olake }, data: { release: olake, storageMode: nfs } }
+    asserts:
+      - failedTemplate: { errorPattern: "OLake keeps its logs on NFS" }
+
+  - it: fails when the olake release does not share its settings
+    template: templates/fusion.yaml
+    kubernetesProvider: { scheme: *scheme, objects: [*root] }
+    asserts:
+      - failedTemplate: { errorPattern: "first upgrade that release to olake chart 0.0.43 or later with fusion.external.enabled: true" }
+
+  - it: refuses to share a database with a running Fusion
+    template: templates/fusion.yaml
+    kubernetesProvider:
+      scheme: *scheme
+      objects:
+        - *root
+        - *source
+        - kind: Pod
+          apiVersion: v1
+          metadata:
+            name: olake-fusion-1
+            namespace: olake
+            labels: { app.kubernetes.io/component: fusion, app.kubernetes.io/instance: olake }
+          spec:
+            initContainers:
+              - name: create-fusion-database
+                env: [{ name: POSTGRES_HOST, valueFrom: { secretKeyRef: { name: my-rds, key: dbhost } } }]
+    asserts:
+      - failedTemplate: { errorPattern: "Two Fusion servers must not share one database" }

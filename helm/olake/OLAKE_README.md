@@ -9,7 +9,7 @@
 
 # OLake Helm Chart
 
-![Version: 0.0.42](https://img.shields.io/badge/Version-0.0.42-informational?style=flat-square)  ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)  ![AppVersion: 0.3.11](https://img.shields.io/badge/AppVersion-0.3.11-informational?style=flat-square)
+![Version: 0.0.43](https://img.shields.io/badge/Version-0.0.43-informational?style=flat-square)  ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)  ![AppVersion: 0.3.11](https://img.shields.io/badge/AppVersion-0.3.11-informational?style=flat-square)
 
 A Helm chart for OLake UI - Fastest open-source tool for replicating Databases to Apache Iceberg or Data Lakehouse
 
@@ -236,6 +236,8 @@ Settings for Fusion (Apache Amoro for Iceberg compaction, installed by default o
 | `fusion.affinity` | `object` | `{}` |  |
 | `fusion.enabled` | `bool` | `nil` | Enable Fusion (Amoro) components: true or false. When left unset (null), Fusion is installed on new installs, while `helm upgrade` of a release that has no Fusion yet keeps it without Fusion. `helm template` and Argo CD cannot look at the cluster, so they get Fusion unless this is set to false. Fusion follows global.logFileStorageMode: in s3 mode it uploads each run's logs to s3LogFileStorage. NOTE: NFS mode is deprecated and will be removed end of 2026. |
 | `fusion.env` | `object` | `{}` | Environment variables for OLake Fusion Add custom environment variables here Example:   env:     CUSTOM_VAR: "value"     FEATURE_FLAG: "true" |
+| `fusion.external.enabled` | `bool` | `false` | Connect OLake UI to a Fusion installed with the separate `fusion` chart. This release then installs no Fusion, so `fusion.enabled` must not be true. OLake UI logs in to Fusion with the login of `olakeUI.initUser`. |
+| `fusion.external.url` | `string` | `""` | REST address of that Fusion. When empty, http://fusion-rest.<release namespace>.svc.cluster.local:1630, which is a release named "fusion" in the same namespace. |
 | `fusion.image` | `object` | `{"pullPolicy":"Always","repository":"olakego/fusion","tag":"latest"}` | - Fusion (Amoro) container image |
 | `fusion.nodeSelector` | `object` | `{}` | - Pod scheduling constraints for the Fusion pod |
 | `fusion.optimizer` | `object` | `{"affinity":{},"nodeSelector":{},"resources":{},"spark":{"desiredParallelism":3,"executor":{"affinity":{},"nodeSelector":{},"tolerations":[]},"extraConfig":{"spark.driver.memory":"1g","spark.dynamicAllocation.enabled":"true","spark.dynamicAllocation.shuffleTracking.enabled":"true","spark.executor.cores":"1","spark.executor.memory":"4g","spark.shuffle.service.enabled":"false"},"image":{"pullPolicy":"Always","repository":"olakego/fusion-spark","tag":"latest"},"jobUri":"local:///opt/spark/usrlib/optimizer-job.jar"},"tolerations":[]}` | - Optimizer configuration (Spark-on-Kubernetes) |

@@ -52,6 +52,7 @@ updates:
   - package-ecosystem: "helm"
     directories:
       - "/helm/olake"
+      - "/helm/fusion"
       - "/helm/common/postgresql"
       - "/helm/common/minio"
     target-branch: "staging"

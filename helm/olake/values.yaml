@@ -903,6 +903,16 @@ fusion:
   # NOTE: NFS mode is deprecated and will be removed end of 2026.
   enabled: null
 
+  # Use a Fusion installed with the separate fusion chart instead of the one of this release.
+  external:
+    # -- Connect OLake UI to a Fusion installed with the separate `fusion` chart. This release then
+    # installs no Fusion, so `fusion.enabled` must not be true. OLake UI logs in to Fusion with the
+    # login of `olakeUI.initUser`.
+    enabled: false
+    # -- REST address of that Fusion. When empty, http://fusion-rest.<release namespace>.svc.cluster.local:1630,
+    # which is a release named "fusion" in the same namespace.
+    url: ""
+
   # -- Service Account configuration
   serviceAccount:
     # -- Create a service account for Fusion.

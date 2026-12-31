@@ -1,0 +1,33 @@
+{{- if ne (include "fusion.insideOlake" .) "true" }}
+{{- if eq (include "fusion.postgresqlEnabled" .) "true" }}
+{{- /* The volume of this StatefulSet holds Fusion's data. A changed name or selector label loses it. */}}
+{{- /* useStandardResources: the Secret is a normal resource, not a Helm hook. */}}
+{{- $root := dict "Release" .Release "Values" (merge (dict "useStandardResources" true) .Values) }}
+{{- $args := include "fusion.postgresqlArgs" . | fromYaml }}
+{{- $_ := set $args "root" $root }}
+{{ include "postgresql.secret" $args }}
+---
+{{ include "postgresql.service" $args }}
+---
+{{ include "postgresql.statefulset" $args }}
+{{- else if and .Values.postgresql.external.properties.host (not .Values.postgresql.external.existingSecret) }}
+{{- with .Values.postgresql.external.properties }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "fusion.fullname" $ }}-external-postgresql
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    olake.io/part-of: olake
+type: Opaque
+stringData:
+  host: {{ .host | quote }}
+  port: {{ .port | toString | quote }}
+  fusion_database: {{ .fusion_database | default "fusion" | quote }}
+  username: {{ required "postgresql.external.properties.username is required with postgresql.external.properties.host" .username | quote }}
+  password: {{ required "postgresql.external.properties.password is required with postgresql.external.properties.host" .password | quote }}
+{{- end }}
+{{- end }}
+{{- end }}

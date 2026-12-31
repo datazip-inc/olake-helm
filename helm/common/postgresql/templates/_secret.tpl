@@ -23,7 +23,7 @@ type: Opaque
 data:
   host: {{ printf "%s.%s.svc.cluster.local" .name .root.Release.Namespace | b64enc }}
   port: {{ "5432" | b64enc }}
-  database: {{ "temporal" | b64enc }}
+  database: {{ .database | default "temporal" | b64enc }}
   fusion_database: {{ "fusion" | b64enc }}
   username: {{ .root.Values.postgresql.auth.postgresUser | b64enc }}
   password: {{ .root.Values.postgresql.auth.postgresPassword | b64enc }}

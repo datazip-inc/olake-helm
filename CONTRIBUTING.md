@@ -120,7 +120,7 @@ make deps
 helm template olake helm/olake -f my-values.yaml
 ```
 
-PostgreSQL and MinIO live in `helm/common/`, as library charts that `olake` includes. Helm reads them from `helm/olake/charts/`, so run `make deps` after a fresh clone and after each change in `helm/common/`. `make lint` and `make test` do it for you.
+PostgreSQL and MinIO live in `helm/common/`, as library charts that `olake` and `fusion` include. The templates of Fusion live only in `helm/fusion/templates/`, and `olake` includes them with its own names and settings (`helm/olake/templates/fusion.yaml`). Helm reads all of them from the `charts/` directory of the chart, so run `make deps` after a fresh clone and after each change in `helm/common/` or `helm/fusion/`. `make lint` and `make test` do it for you.
 
 `make test` needs the [helm-unittest](https://github.com/helm-unittest/helm-unittest) plugin (`helm plugin install https://github.com/helm-unittest/helm-unittest --version v1.1.2`, plus `--verify=false` on Helm 4). Tests live in `helm/olake/tests/`; add or update one when you change a template. CI runs both `make lint` and `make test`.
 

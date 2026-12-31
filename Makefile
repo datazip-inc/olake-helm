@@ -18,18 +18,19 @@ docs: ## Regenerate the values references from values.yaml
 	@./scripts/helm-docs.sh
 
 docs-check: docs ## Fail if a values reference is out of date (run by CI)
-	@git diff --exit-code helm/olake/OLAKE_README.md helm/common/*/README.md || \
+	@git diff --exit-code helm/olake/OLAKE_README.md helm/fusion/README.md helm/common/*/README.md || \
 		{ echo "A values reference is out of date. Run 'make docs' and commit the result." >&2; exit 1; }
 
-# helm needs the charts of helm/common inside helm/olake/charts before it can render olake.
-deps: ## Copy the charts of helm/common into the olake chart
+# helm needs the charts of helm/common in the charts/ directory of fusion and olake, and fusion in that of olake.
+deps: ## Copy the charts that fusion and olake depend on into their charts/ directories
+	@helm dependency update --skip-refresh helm/fusion >/dev/null
 	@helm dependency update --skip-refresh helm/olake >/dev/null
 
 lint: deps ## Lint the charts with helm lint
-	@helm lint helm/common/* helm/olake
+	@helm lint helm/common/* helm/fusion helm/olake
 
 test: deps ## Run chart unit tests (needs the helm-unittest plugin)
-	@helm unittest helm/olake
+	@helm unittest helm/fusion helm/olake
 
 # One worker binary per PLATFORM in worker/dist/<os>/<arch>/. The worker Dockerfile only
 # copies these, so the image build never compiles Go (and never runs under QEMU).

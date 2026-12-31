@@ -1,0 +1,6 @@
+{{- if ne (include "fusion.insideOlake" .) "true" }}
+{{- $context := dict "root" . }}
+{{- include "fusion.standaloneContext" $context }}
+{{- include "fusion.checkDatabaseNotShared" $context }}
+{{- include "fusion.resources" $context }}
+{{- end }}

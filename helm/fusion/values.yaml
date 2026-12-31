@@ -1,0 +1,320 @@
+# OLake Fusion: compaction and maintenance for Apache Iceberg tables.
+#
+# With no settings at all, this chart installs Fusion with its own PostgreSQL and MinIO.
+# Next to OLake, set olakeRelease: Fusion then uses the PostgreSQL, log storage and login of OLake.
+#
+# The olake chart uses this chart too. There, the settings from serviceAccount to optimizer are under its
+# "fusion" key, and the others are not used. `helm upgrade --reuse-values` of olake takes new settings only
+# from this file, so keep the defaults the same as in helm/olake/values.yaml.
+
+# -- Name used in the app.kubernetes.io/name label. Defaults to the chart name.
+nameOverride: ""
+
+# -- Prefix of every resource name. Defaults to the release name when it contains "fusion", otherwise "<release>-fusion".
+fullnameOverride: ""
+
+# -- Name of the olake release in this namespace whose PostgreSQL, log storage and login Fusion uses, e.g. "olake".
+# That release needs `fusion.external.enabled: true` and `global.logFileStorageMode: s3`. No PostgreSQL and no
+# MinIO are installed then. `auth.existingSecret`, `postgresql.external` and `s3LogFileStorage.external` still win over it.
+olakeRelease: ""
+
+global:
+  # -- Image pull secrets for private registries.
+  # Example:
+  #   imagePullSecrets:
+  #     - name: "my-registry-secret"
+  imagePullSecrets: []
+
+  # -- Annotations added to every pod
+  podAnnotations: {}
+
+  # -- Environment variables added to the Fusion and optimizer pods.
+  # CONTAINER_REGISTRY_BASE is the registry every image is pulled from (default: docker.io).
+  env: {}
+
+  # -- Storage class of the PostgreSQL and MinIO volumes. Empty means the default of the cluster.
+  storageClass: ""
+
+# -- Admin login of the Fusion REST API. OLake UI must use the same login to reach Fusion.
+auth:
+  # -- Existing Secret with the admin login. When set, adminUser is not used.
+  existingSecret: ""
+
+  # -- Keys to read from existingSecret
+  secretKeys:
+    username: "username"
+    password: "password"
+
+  # -- Login when existingSecret and olakeRelease are not set. Change the password outside of a local test.
+  adminUser:
+    username: "admin"
+    password: "password"
+
+# -- Service Account configuration
+serviceAccount:
+  # -- Create a service account for Fusion.
+  create: true
+  # -- Service account name for Fusion.
+  # If not set and `create` is true, a name is generated using the fullname template.
+  name: ""
+  # -- Service account annotations for Fusion.
+  annotations: {}
+
+# --- Fusion (Amoro) container image
+image:
+  repository: olakego/fusion
+  tag: latest
+  pullPolicy: Always
+
+# --- Fusion pod resource requirements (optional overrides)
+# Example:
+#   resources:
+#     requests:
+#       cpu: "500m"
+#       memory: "1Gi"
+#     limits:
+#       cpu: "1"
+#       memory: "2Gi"
+resources: {}
+
+# --- Fusion pod security context
+# Example customizations for Fusion (Amoro):
+# securityContext:
+#   runAsNonRoot: false
+#   runAsUser: 1000
+#   runAsGroup: 1000
+#   fsGroup: 1000
+securityContext: {}
+
+# -- Environment variables for OLake Fusion
+# Add custom environment variables here
+# Example:
+#   env:
+#     CUSTOM_VAR: "value"
+#     FEATURE_FLAG: "true"
+env: {}
+
+# --- Pod scheduling constraints for the Fusion pod
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# -- Additional pod annotations
+podAnnotations: {}
+
+# -- Additional pod labels
+podLabels: {}
+
+# --- Amoro config shade properties
+shade:
+  identifier: "default"
+  sensitiveKeywords: "admin-password;database.password"
+
+# --- Optimizer configuration (Spark-on-Kubernetes)
+optimizer:
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  # Resources of the optimizer pod, which is the Spark driver. Must leave room for
+  # spark.driver.memory plus JVM overhead.
+  resources: {}
+
+  spark:
+    # Desired Spark optimizer parallelism.
+    desiredParallelism: 3
+    # Location of the optimizer job JAR inside the Spark image.
+    jobUri: "local:///opt/spark/usrlib/optimizer-job.jar"
+    # Spark optimizer image repository and tag.
+    image:
+      repository: olakego/fusion-spark
+      tag: latest
+      pullPolicy: Always
+
+    executor:
+      nodeSelector: {}
+      tolerations: []
+      affinity: {}
+
+    # Extra Spark config entries (map of key->value).
+    # Example:
+    #   extraConfig:
+    #     spark.sql.shuffle.partitions: "200"
+    extraConfig:
+      spark.dynamicAllocation.enabled: "true"
+      spark.shuffle.service.enabled: "false"
+      spark.dynamicAllocation.shuffleTracking.enabled: "true"
+      spark.driver.memory: "1g"
+      spark.executor.memory: "4g"
+      spark.executor.cores: "1"
+
+# PostgreSQL that holds Fusion's own data (catalogs, table settings, run history).
+# Never point two running Fusion servers at the same database.
+postgresql:
+  # -- Enable internal PostgreSQL deployment
+  # Set to false to use an external PostgreSQL database
+  enabled: true
+
+  # -- External PostgreSQL configuration (used when enabled: false)
+  # Provide Kubernetes secret containing database credentials
+  external:
+    # -- Name of the Kubernetes secret containing external database credentials
+    # The secret must contain keys: host, port, fusion_database, username, password
+    # Example secret creation:
+    #   kubectl create secret generic my-postgres-secret \
+    #     --from-literal=host=my-postgres.example.com \
+    #     --from-literal=port=5432 \
+    #     --from-literal=fusion_database=fusion \
+    #     --from-literal=username=fusion_user \
+    #     --from-literal=password=my_secure_password
+    existingSecret: ""
+
+    # -- Explicit PostgreSQL properties (used if existingSecret is not set). The database is created
+    # when it does not exist, which needs the CREATEDB permission.
+    properties:
+      host: ""
+      port: 5432
+      username: ""
+      password: ""
+      fusion_database: "fusion"
+
+    # -- Map the keys from existing secret to the required fields
+    secretKeys:
+      host: "host"
+      port: "port"
+      fusion_database: "fusion_database"
+      username: "username"
+      password: "password"
+
+  # -- PostgreSQL image configuration
+  image:
+    repository: library/postgres
+    tag: "14-alpine"
+    pullPolicy: Always
+
+  # -- Authentication configuration
+  auth:
+    # -- PostgreSQL super user name
+    postgresUser: "fusion"
+
+    # -- PostgreSQL super user password
+    postgresPassword: "fusion"
+
+  # -- Pod scheduling constraints
+  nodeSelector: {}
+
+  # -- Tolerations for pod assignment
+  tolerations: []
+
+  # -- Affinity settings for pod assignment
+  affinity: {}
+
+  # -- Additional pod annotations
+  podAnnotations: {}
+
+  # -- Additional pod labels
+  podLabels: {}
+
+  # -- PostgreSQL resource requirements (optional overrides)
+  # Defaults: requests: memory=256Mi, cpu=250m (no limits by default)
+  # Example customizations:
+  #   resources:
+  #     requests:
+  #       memory: "512Mi"
+  #       cpu: "500m"
+  #     limits:
+  #       memory: "1Gi"
+  #       cpu: "1000m"
+  resources: {}
+
+  # -- Run PostgreSQL container as the 'postgres' user for enhanced security
+  # UID 70 / GID 70 is REQUIRED for the postgres:XX-alpine image.
+  # Alpine Linux's postgresql APK package creates the 'postgres' system user
+  # with a fixed UID/GID of 70. The entrypoint script uses 'gosu postgres'
+  # to drop privileges and expects data directories to be owned by this UID.
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 70
+    runAsGroup: 70
+    fsGroup: 70
+
+  # -- PostgreSQL persistence configuration
+  persistence:
+    # -- Size of persistent volume for PostgreSQL data
+    size: 8Gi
+
+# Fusion uploads the logs of each run to S3: the built-in MinIO, or an external S3.
+s3LogFileStorage:
+  # -- Settings shared by MinIO and external S3
+  bucket: "olake"
+  # -- MinIO accepts any value; for AWS S3 use the bucket's region.
+  region: "us-east-1"
+  # -- Optional key prefix inside the bucket
+  prefix: ""
+
+  # -- External S3 (AWS S3, GCS S3 API, external MinIO). Used only when minio.enabled is false.
+  # Credentials: set either existingSecret or role.enabled.
+  external:
+    # -- S3-compatible endpoint. Leave empty for AWS S3.
+    # Set for anything else, e.g. "https://storage.googleapis.com" or "http://minio.example.com:9000".
+    endpoint: ""
+
+    # -- Secret with static credentials. Not needed when role.enabled is true.
+    # For GCS, use HMAC keys.
+    # kubectl create secret generic s3-log-file-storage-secret \
+    #   --from-literal=OLAKE_S3_ACCESS_KEY_ID=<your-access-key-id> \
+    #   --from-literal=OLAKE_S3_SECRET_ACCESS_KEY=<your-secret-access-key>
+    existingSecret: ""
+
+    # -- IAM role auth for AWS S3 (EKS IRSA or EKS Pod Identity) instead of a secret.
+    role:
+      enabled: false
+      # -- IRSA only; leave empty for EKS Pod Identity. Added to the Fusion service account.
+      # Example:
+      #   eks.amazonaws.com/role-arn: "arn:aws:iam::123456789012:role/olake-s3-log-storage-role"
+      annotations: {}
+
+# -- In-cluster MinIO. Runs as a single pod, so it is a single point of failure.
+# Not recommended for production; set enabled to false and use `s3LogFileStorage.external` instead.
+# Endpoint and credentials secret are managed by the chart.
+minio:
+  enabled: true
+  auth:
+    # -- MinIO root credentials, also used by Fusion as OLAKE_S3_* keys.
+    # Override rootPassword for any non-local environment.
+    rootUser: "olake"
+    rootPassword: "password"
+  persistence:
+    # -- Backing volume size (uses global.storageClass when set)
+    size: 20Gi
+  image:
+    repository: olakego/minio
+    tag: RELEASE.2025-04-03T14-56-28Z
+    pullPolicy: IfNotPresent
+
+  # -- MinIO resource requirements (optional overrides)
+  # Defaults: requests: cpu=250m, memory=256Mi ; limits: cpu=500m, memory=512Mi
+  resources: {}
+
+  # -- Pod scheduling constraints
+  nodeSelector: {}
+
+  # -- Tolerations for pod assignment
+  tolerations: []
+
+  # -- Affinity settings for pod assignment
+  affinity: {}
+
+  # -- Additional pod annotations
+  podAnnotations: {}
+
+  # -- Additional pod labels
+  podLabels: {}
+
+  # -- MinIO security context
+  # Example customizations:
+  # securityContext:
+  #   runAsNonRoot: true
+  #   runAsUser: 1000
+  #   runAsGroup: 1000
+  #   fsGroup: 1000
+  securityContext: {}

@@ -1,0 +1,16 @@
+OLake Fusion is installed as "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+
+1. Wait until its pods are ready:
+
+   kubectl get pods -n {{ .Release.Namespace }} -l app.kubernetes.io/instance={{ .Release.Name }}
+
+2. Its REST API, for OLake UI or your own client:
+
+   http://{{ include "fusion.fullname" . }}-rest.{{ .Release.Namespace }}.svc.cluster.local:1630
+
+   In the olake chart, set fusion.external.enabled: true
+{{- if ne (include "fusion.fullname" .) "fusion" }}, and fusion.external.url to this address{{ end }}.
+{{- if not (or .Values.olakeRelease .Values.auth.existingSecret) }}
+
+   OLake UI logs in with the login of olakeUI.initUser, so auth.adminUser must be the same.
+{{- end }}

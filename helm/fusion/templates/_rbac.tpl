@@ -1,13 +1,13 @@
-{{- if eq (include "olake.fusionEnabled" .) "true" }}
+{{- define "fusion.rbac" }}
 
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: {{ include "olake.fullname" . }}-fusion-spark-role
+  name: {{ $.name }}-spark-role
   labels:
-    {{- include "olake.labels" . | nindent 4 }}
+    {{- toYaml $.labels | nindent 4 }}
     app.kubernetes.io/component: fusion
-  namespace: {{ include "olake.namespace" . }}
+  namespace: {{ $.root.Release.Namespace }}
 rules:
 # Pod management - required for driver/executor pods
 - apiGroups: [""]
@@ -48,17 +48,17 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: {{ include "olake.fullname" . }}-fusion-spark-role-binding
+  name: {{ $.name }}-spark-role-binding
   labels:
-    {{- include "olake.labels" . | nindent 4 }}
+    {{- toYaml $.labels | nindent 4 }}
     app.kubernetes.io/component: fusion
-  namespace: {{ include "olake.namespace" . }}
+  namespace: {{ $.root.Release.Namespace }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: {{ include "olake.fullname" . }}-fusion-spark-role
+  name: {{ $.name }}-spark-role
 subjects:
   - kind: ServiceAccount
-    name: {{ include "olake.fusionServiceAccountName" . }}
-    namespace: {{ include "olake.namespace" . }}
+    name: {{ $.serviceAccountName }}
+    namespace: {{ $.root.Release.Namespace }}
 {{- end }}
