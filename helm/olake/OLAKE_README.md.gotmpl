@@ -90,7 +90,7 @@ Settings for shared file and log storage between the worker and connector pods. 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 {{- range .Values }}
-{{- if or (hasPrefix "s3LogFileStorage." .Key) (hasPrefix "nfsServer." .Key) }}
+{{- if or (hasPrefix "s3LogFileStorage." .Key) (eq .Key "minio") (hasPrefix "minio." .Key) (hasPrefix "nfsServer." .Key) }}
 {{- template "tableRow" . }}
 {{- end }}
 {{- end }}
@@ -132,7 +132,7 @@ Miscellaneous and additional configuration parameters that do not belong to the 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 {{- range .Values }}
-{{- if not (or (eq .Key "nameOverride") (eq .Key "fullnameOverride") (eq .Key "useStandardResources") (eq .Key "global") (hasPrefix "global." .Key) (hasPrefix "olakeUI." .Key) (hasPrefix "olakeWorker." .Key) (hasPrefix "jobIndexes" .Key) (hasPrefix "s3LogFileStorage." .Key) (hasPrefix "nfsServer." .Key) (hasPrefix "temporal." .Key) (hasPrefix "postgresql." .Key) (hasPrefix "fusion." .Key) (hasPrefix "elasticsearch." .Key)) }}
+{{- if not (or (eq .Key "nameOverride") (eq .Key "fullnameOverride") (eq .Key "useStandardResources") (eq .Key "global") (hasPrefix "global." .Key) (hasPrefix "olakeUI." .Key) (hasPrefix "olakeWorker." .Key) (hasPrefix "jobIndexes" .Key) (hasPrefix "s3LogFileStorage." .Key) (eq .Key "minio") (hasPrefix "minio." .Key) (hasPrefix "nfsServer." .Key) (hasPrefix "temporal." .Key) (hasPrefix "postgresql." .Key) (hasPrefix "fusion." .Key) (hasPrefix "elasticsearch." .Key)) }}
 {{- template "tableRow" . }}
 {{- end }}
 {{- end }}

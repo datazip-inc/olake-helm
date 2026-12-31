@@ -79,6 +79,7 @@ else
 fi
 
 # Run helm-docs
+"${HELM_DOCS_CMD}" --chart-search-root=helm/common
 "${HELM_DOCS_CMD}" \
     --chart-search-root=helm/olake \
     --template-files=OLAKE_README.md.gotmpl \

@@ -1,0 +1,46 @@
+# Defaults of the shared MinIO chart. The parent chart sets these under its `minio` key.
+# Keep every key here: `helm upgrade --reuse-values` takes new keys only from this file, not from the parent.
+
+# -- Read by the parent chart, which decides whether to install it
+enabled: true
+
+auth:
+  # -- MinIO root credentials, also used by OLake as OLAKE_S3_* keys.
+  # Override rootPassword for any non-local environment.
+  rootUser: "olake"
+  rootPassword: "password"
+persistence:
+  # -- Backing volume size (uses global.storageClass when set)
+  size: 20Gi
+image:
+  repository: olakego/minio
+  tag: RELEASE.2025-04-03T14-56-28Z
+  pullPolicy: IfNotPresent
+
+# -- MinIO resource requirements (optional overrides)
+# Defaults: requests: cpu=250m, memory=256Mi ; limits: cpu=500m, memory=512Mi
+resources: {}
+
+# -- Pod scheduling constraints
+nodeSelector: {}
+
+# -- Tolerations for pod assignment
+tolerations: []
+
+# -- Affinity settings for pod assignment
+affinity: {}
+
+# -- Additional pod annotations
+podAnnotations: {}
+
+# -- Additional pod labels
+podLabels: {}
+
+# -- MinIO security context
+# Example customizations:
+# securityContext:
+#   runAsNonRoot: true
+#   runAsUser: 1000
+#   runAsGroup: 1000
+#   fsGroup: 1000
+securityContext: {}

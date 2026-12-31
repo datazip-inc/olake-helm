@@ -7,6 +7,7 @@ on:
       - 'helm/olake/Chart.yaml'
       - 'helm/olake/OLAKE_README.md.gotmpl'
       - 'helm/olake/OLAKE_README.md'
+      - 'helm/common/**'
       - 'scripts/helm-docs.sh'
       - 'Makefile'
       - '.github/workflows/helm-docs.yml'

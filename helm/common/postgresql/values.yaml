@@ -1,0 +1,62 @@
+# Defaults of the shared PostgreSQL chart. The parent chart sets these under its `postgresql` key.
+# Keep every key here: `helm upgrade --reuse-values` takes new keys only from this file, not from the parent.
+
+# -- Read by the parent chart, which decides whether to install it
+enabled: true
+
+# -- PostgreSQL image configuration
+image:
+  repository: library/postgres
+  tag: "14-alpine"
+  pullPolicy: Always
+
+# -- Authentication configuration
+auth:
+  # -- PostgreSQL super user name
+  postgresUser: "temporal"
+
+  # -- PostgreSQL super user password
+  postgresPassword: "temporal"
+
+# -- Pod scheduling constraints
+nodeSelector: {}
+
+# -- Tolerations for pod assignment
+tolerations: []
+
+# -- Affinity settings for pod assignment
+affinity: {}
+
+# -- Additional pod annotations
+podAnnotations: {}
+
+# -- Additional pod labels
+podLabels: {}
+
+# -- PostgreSQL resource requirements (optional overrides)
+# Defaults: requests: memory=256Mi, cpu=250m (no limits by default)
+# Example customizations:
+#   resources:
+#     requests:
+#       memory: "512Mi"
+#       cpu: "500m"
+#     limits:
+#       memory: "1Gi"
+#       cpu: "1000m"
+resources: {}
+
+# -- Run PostgreSQL container as the 'postgres' user for enhanced security
+# UID 70 / GID 70 is REQUIRED for the postgres:XX-alpine image.
+# Alpine Linux's postgresql APK package creates the 'postgres' system user
+# with a fixed UID/GID of 70. The entrypoint script uses 'gosu postgres'
+# to drop privileges and expects data directories to be owned by this UID.
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 70
+  runAsGroup: 70
+  fsGroup: 70
+
+# -- PostgreSQL persistence configuration
+persistence:
+  # -- Size of persistent volume for PostgreSQL data
+  size: 8Gi

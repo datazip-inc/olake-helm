@@ -50,7 +50,10 @@ updates:
   # Chart dependencies in Chart.yaml and pinned image tags in values.yaml
   # (temporal, postgres, elasticsearch, minio). `latest` tags are skipped.
   - package-ecosystem: "helm"
-    directory: "/helm/olake"
+    directories:
+      - "/helm/olake"
+      - "/helm/common/postgresql"
+      - "/helm/common/minio"
     target-branch: "staging"
     schedule:
       interval: "weekly"

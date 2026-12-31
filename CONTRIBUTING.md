@@ -98,7 +98,7 @@ global:
 
 1. Add or update the `# --` comment in `values.yaml`.
 2. For a new top-level key, add it to a category in `helm/olake/OLAKE_README.md.gotmpl`. Otherwise it is listed under "Other Configurations".
-3. Run the checks and commit the regenerated `OLAKE_README.md`:
+3. Run the checks and commit the regenerated files:
 
 ```bash
 make lint
@@ -116,8 +116,11 @@ Lint the chart, run its unit tests, and render it with your values before openin
 ```bash
 make lint
 make test
+make deps
 helm template olake helm/olake -f my-values.yaml
 ```
+
+PostgreSQL and MinIO live in `helm/common/`, as library charts that `olake` includes. Helm reads them from `helm/olake/charts/`, so run `make deps` after a fresh clone and after each change in `helm/common/`. `make lint` and `make test` do it for you.
 
 `make test` needs the [helm-unittest](https://github.com/helm-unittest/helm-unittest) plugin (`helm plugin install https://github.com/helm-unittest/helm-unittest --version v1.1.2`, plus `--verify=false` on Helm 4). Tests live in `helm/olake/tests/`; add or update one when you change a template. CI runs both `make lint` and `make test`.
 

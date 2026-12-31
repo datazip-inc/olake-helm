@@ -1,0 +1,9 @@
+{{- if .Values.postgresql.enabled }}
+{{- /* The volume of this StatefulSet holds the data of OLake, Temporal and Fusion. A changed name or selector label loses it. */}}
+{{- $args := dict "root" . "name" "postgresql" "secretName" (include "olake.postgresql.secretName" .) }}
+{{ include "postgresql.secret" $args }}
+---
+{{ include "postgresql.service" $args }}
+---
+{{ include "postgresql.statefulset" $args }}
+{{- end }}

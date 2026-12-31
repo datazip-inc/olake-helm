@@ -1,0 +1,9 @@
+{{- if eq (include "olake.minioEnabled" .) "true" }}
+{{- /* The volume of this StatefulSet holds the logs. A changed name or selector label loses it. */}}
+{{- $args := dict "root" . "name" (include "olake.minio.serviceName" .) "secretName" (include "olake.minio.secretName" .) "nameLabel" (printf "%s-minio" (include "olake.name" .)) }}
+{{ include "minio.secret" $args }}
+---
+{{ include "minio.service" $args }}
+---
+{{ include "minio.statefulset" $args }}
+{{- end }}

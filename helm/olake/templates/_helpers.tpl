@@ -117,9 +117,35 @@ External covers AWS S3 (no endpoint) and S3-compatible stores like GCS or extern
 {{- printf "%s-minio-secret" (include "olake.fullname" .) -}}
 {{- end -}}
 
+{{/* "true" when the in-cluster MinIO is installed: s3 mode with minio.enabled. */}}
+{{- define "olake.minioEnabled" -}}
+{{- and .Values.minio.enabled (eq (include "olake.storageMode" .) "s3") -}}
+{{- end -}}
+
+{{/*
+Fail when a value still sits under s3LogFileStorage.minio, the place of the minio key before 0.0.42.
+Ignoring it could turn MinIO back on or change its login. `helm upgrade --reuse-values` always passes
+the old defaults, so a block that only holds those is accepted.
+*/}}
+{{- define "olake.validateMinioKey" -}}
+{{- with .Values.s3LogFileStorage.minio -}}
+{{- $old := dict
+  "enabled" true
+  "auth" (dict "rootUser" "olake" "rootPassword" "password")
+  "persistence" (dict "size" "20Gi")
+  "image" (dict "repository" "olakego/minio" "tag" "RELEASE.2025-04-03T14-56-28Z" "pullPolicy" "IfNotPresent")
+  "resources" dict "nodeSelector" dict "tolerations" list "affinity" dict
+  "podAnnotations" dict "podLabels" dict "securityContext" dict
+-}}
+{{- if ne (toJson $old) (toJson (mergeOverwrite (deepCopy $old) (deepCopy .))) -}}
+{{- fail "s3LogFileStorage.minio moved to the top-level key minio in chart 0.0.42. Move your settings there with the same names, for example s3LogFileStorage.minio.enabled becomes minio.enabled. If the old values come from the previous release, also pass --set s3LogFileStorage.minio=null" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{/* Empty for AWS S3, the SDK resolves the regional endpoint itself. */}}
 {{- define "olake.s3Endpoint" -}}
-{{- if .Values.s3LogFileStorage.minio.enabled -}}
+{{- if .Values.minio.enabled -}}
 {{- printf "http://%s.%s.svc.cluster.local:9000" (include "olake.minio.serviceName" .) (include "olake.namespace" .) -}}
 {{- else -}}
 {{- .Values.s3LogFileStorage.external.endpoint -}}
@@ -128,7 +154,7 @@ External covers AWS S3 (no endpoint) and S3-compatible stores like GCS or extern
 
 {{/* Empty when external.role.enabled; access then comes from IRSA / Pod Identity. */}}
 {{- define "olake.s3CredentialsSecretName" -}}
-{{- if .Values.s3LogFileStorage.minio.enabled -}}
+{{- if .Values.minio.enabled -}}
 {{- include "olake.minio.secretName" . -}}
 {{- else if not .Values.s3LogFileStorage.external.role.enabled -}}
 {{- .Values.s3LogFileStorage.external.existingSecret -}}
@@ -140,14 +166,15 @@ Log storage mode from global.logFileStorageMode (default nfs).
 When s3, validates s3LogFileStorage is complete before render.
 */}}
 {{- define "olake.storageMode" -}}
+{{- include "olake.validateMinioKey" . -}}
 {{- $mode := .Values.global.logFileStorageMode | default "nfs" -}}
 {{- if eq $mode "s3" -}}
 {{- $s3 := .Values.s3LogFileStorage -}}
 {{- if not (and $s3.bucket $s3.region) -}}
 {{- fail "s3LogFileStorage.bucket and s3LogFileStorage.region are required when global.logFileStorageMode is s3" -}}
 {{- end -}}
-{{- if not (or $s3.minio.enabled $s3.external.role.enabled $s3.external.existingSecret) -}}
-{{- fail "S3 credentials are required when s3LogFileStorage.minio.enabled is false; set s3LogFileStorage.external.existingSecret or s3LogFileStorage.external.role.enabled (IRSA / EKS Pod Identity)" -}}
+{{- if not (or .Values.minio.enabled $s3.external.role.enabled $s3.external.existingSecret) -}}
+{{- fail "S3 credentials are required when minio.enabled is false; set s3LogFileStorage.external.existingSecret or s3LogFileStorage.external.role.enabled (IRSA / EKS Pod Identity)" -}}
 {{- end -}}
 {{- end -}}
 {{- $mode -}}
@@ -158,7 +185,7 @@ S3 IRSA annotations for external log storage (worker, job and Fusion service acc
 Returns a YAML map when active, empty otherwise.
 */}}
 {{- define "olake.s3IRSAAnnotations" -}}
-{{- if and (eq (include "olake.storageMode" .) "s3") (not .Values.s3LogFileStorage.minio.enabled) .Values.s3LogFileStorage.external.role.enabled }}
+{{- if and (eq (include "olake.storageMode" .) "s3") (not .Values.minio.enabled) .Values.s3LogFileStorage.external.role.enabled }}
 {{- .Values.s3LogFileStorage.external.role.annotations | default dict | toYaml }}
 {{- end }}
 {{- end -}}

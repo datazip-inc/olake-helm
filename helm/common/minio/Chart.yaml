@@ -1,0 +1,14 @@
+apiVersion: v2
+name: minio
+description: Single-pod MinIO for log storage, shared by the OLake charts
+# A library chart renders nothing itself. The parent chart includes its templates with its own values,
+# so names and labels can follow the parent's fullnameOverride, nameOverride and useStandardResources.
+type: library
+version: 0.0.1
+appVersion: "RELEASE.2025-04-03T14-56-28Z"
+home: https://github.com/datazip-inc/olake-helm
+sources:
+  - https://github.com/datazip-inc/olake-helm
+maintainers:
+  - name: Team OLake
+    email: hello@olake.io

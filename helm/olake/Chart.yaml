@@ -2,7 +2,7 @@ apiVersion: v2
 name: olake
 description: A Helm chart for OLake UI - Fastest open-source tool for replicating Databases to Apache Iceberg or Data Lakehouse
 type: application
-version: 0.0.41
+version: 0.0.42
 appVersion: "0.3.11"
 home: https://github.com/datazip-inc/olake-helm
 icon: https://olake.io/img/logo/olake-blue.svg
@@ -20,6 +20,12 @@ keywords:
 maintainers:
   - name: Team OLake
     email: hello@olake.io
-dependencies: []
+dependencies:
+  - name: postgresql
+    version: 0.0.1
+    repository: file://../common/postgresql
+  - name: minio
+    version: 0.0.1
+    repository: file://../common/minio
 annotations:
   helm.sh/schema-validation: "true" # Enable schema validation for this chart

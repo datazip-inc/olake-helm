@@ -1,0 +1,64 @@
+suite: built-in PostgreSQL
+templates:
+  - templates/postgresql.yaml
+release:
+  name: olake
+  namespace: olake
+tests:
+  # A changed StatefulSet name, selector or claim template loses the data of existing installs.
+  - it: keeps the names and labels that existing volumes depend on
+    documentSelector:
+      path: kind
+      value: StatefulSet
+    asserts:
+      - equal:
+          path: metadata.name
+          value: postgresql
+      - equal:
+          path: spec.serviceName
+          value: postgresql
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            app.kubernetes.io/name: postgresql
+            app.kubernetes.io/instance: olake
+            app.kubernetes.io/component: database
+      - equal:
+          path: spec.volumeClaimTemplates[0].metadata
+          value:
+            name: postgresql-storage
+            labels:
+              app.kubernetes.io/name: postgresql
+              app.kubernetes.io/instance: olake
+              app.kubernetes.io/component: database
+
+  - it: names the Secret after the olake release and its overrides
+    documentSelector:
+      path: kind
+      value: Secret
+    set:
+      fullnameOverride: custom
+    asserts:
+      - equal:
+          path: metadata.name
+          value: custom-postgresql-secret
+      - isNullOrEmpty:
+          path: metadata.annotations
+
+  - it: keeps the Secret a hook when useStandardResources is false
+    documentSelector:
+      path: kind
+      value: Secret
+    set:
+      useStandardResources: false
+    asserts:
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: pre-install,pre-upgrade
+
+  - it: installs nothing when an external PostgreSQL is used
+    set:
+      postgresql.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0

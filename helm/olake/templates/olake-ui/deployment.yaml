@@ -69,7 +69,7 @@ spec:
       {{- if (include "olake.uiServiceAccountName" .) }}
       serviceAccountName: {{ include "olake.uiServiceAccountName" . }}
       {{- end }}
-      {{- if or (not $ingestion) .Values.temporal.enabled (and .Values.s3LogFileStorage.minio.enabled (eq (include "olake.storageMode" .) "s3")) }}
+      {{- if or (not $ingestion) .Values.temporal.enabled (eq (include "olake.minioEnabled" .) "true") }}
       initContainers:
       {{- if not $ingestion }}
       # Fusion-only install: nothing else holds OLake UI back until PostgreSQL accepts connections
@@ -135,7 +135,7 @@ spec:
       {{- end }}
       {{- /* No wait for Fusion: OLake-UI logs in to Fusion on first use, so a slow or failed Fusion
       does not keep OLake-UI (and ingestion) from starting. */}}
-      {{- if and .Values.s3LogFileStorage.minio.enabled (eq (include "olake.storageMode" .) "s3") }}
+      {{- if eq (include "olake.minioEnabled" .) "true" }}
       - name: wait-for-minio
         image: "{{ include "olake.registryBase" . }}/library/busybox:latest"
         imagePullPolicy: IfNotPresent
