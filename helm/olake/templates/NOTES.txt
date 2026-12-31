@@ -45,7 +45,7 @@
 2. Access the application:
    - OLake UI: http://localhost:8000
 
-{{- if .Values.temporal.ui.enabled }}
+{{- if and (eq (include "olake.ingestionEnabled" .) "true") .Values.temporal.enabled .Values.temporal.ui.enabled }}
 
 3. Forward Temporal UI (optional):
    kubectl port-forward -n {{ include "olake.namespace" . }} svc/temporal-ui 8081:8081

@@ -1,0 +1,35 @@
+{{- /* Fusion comes from the fusion chart (helm/fusion). This file gives it the names, PostgreSQL, log storage and login of olake. */}}
+{{- if or (eq (include "olake.fusionEnabled" .) "true") (eq (include "olake.fusionExternal" .) "true") }}
+{{- $context := dict "root" . }}
+{{- include "olake.fusionContext" $context }}
+{{- if eq (include "olake.fusionEnabled" .) "true" }}
+{{- include "fusion.resources" $context }}
+{{- else }}
+{{- /* The separate fusion chart (olakeRelease) reads this. It holds only names, no credentials. */}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: olake-fusion-source
+  namespace: {{ include "olake.namespace" . }}
+  labels:
+    {{- include "olake.labels" . | nindent 4 }}
+    app.kubernetes.io/component: fusion
+data:
+  release: {{ .Release.Name | quote }}
+  authSecret: {{ $context.auth.secret | quote }}
+  authUsernameKey: {{ $context.auth.keys.username | quote }}
+  authPasswordKey: {{ $context.auth.keys.password | quote }}
+  postgresqlSecret: {{ $context.postgresql.secret | quote }}
+  postgresqlHostKey: {{ $context.postgresql.keys.host | quote }}
+  postgresqlPortKey: {{ $context.postgresql.keys.port | quote }}
+  postgresqlUsernameKey: {{ $context.postgresql.keys.username | quote }}
+  postgresqlPasswordKey: {{ $context.postgresql.keys.password | quote }}
+  postgresqlDatabaseKey: {{ $context.postgresql.keys.database | quote }}
+  storageMode: {{ $context.storage.mode | quote }}
+  s3Secret: {{ $context.storage.secret | default "" | quote }}
+{{- if $context.auth.create }}
+---
+{{- include "fusion.secret" $context }}
+{{- end }}
+{{- end }}
+{{- end }}

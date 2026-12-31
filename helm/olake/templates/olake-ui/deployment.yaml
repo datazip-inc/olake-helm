@@ -1,7 +1,11 @@
 {{- $ingestion := eq (include "olake.ingestionEnabled" .) "true" }}
 {{- $fusion := eq (include "olake.fusionEnabled" .) "true" }}
-{{- if not (or $ingestion $fusion) }}
+{{- $fusionExternal := eq (include "olake.fusionExternal" .) "true" }}
+{{- if not (or $ingestion $fusion $fusionExternal) }}
 {{- fail "nothing to install: ingestion.enabled is false and Fusion is off. Set fusion.enabled=true for a Maintenance-only (Fusion-only) install" }}
+{{- end }}
+{{- if and .Values.gitops.enabled (not $ingestion) }}
+{{- fail "gitops.enabled needs ingestion.enabled: true" }}
 {{- end }}
 {{- $builtinVolumes := list "olake-config" "shared-storage" }}
 {{- if first .Values.global.imagePullSecrets }}{{ $builtinVolumes = append $builtinVolumes "registry-creds" }}{{ end }}
@@ -188,11 +192,15 @@ spec:
           value: "false"
         {{- end }}
         # Fusion configuration
-        {{- if $fusion }}
+        {{- if or $fusion $fusionExternal }}
         - name: ENABLE_OPTIMIZATION
           value: "true"
         - name: OPTIMIZATION_BASE_URL
+          {{- if $fusionExternal }}
+          value: {{ .Values.fusion.external.url | default (printf "http://fusion-rest.%s.svc.cluster.local:1630" (include "olake.namespace" .)) | trimSuffix "/" | quote }}
+          {{- else }}
           value: {{ printf "http://%s-fusion-rest.%s.svc.cluster.local:1630" (include "olake.fullname" .) (include "olake.namespace" .) | quote }}
+          {{- end }}
         - name: OPTIMIZATION_GROUP
           value: spark-container
         - name: USERNAME

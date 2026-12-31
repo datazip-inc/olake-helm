@@ -1,0 +1,10 @@
+{{- if and (ne (include "fusion.insideOlake" .) "true") (eq (include "fusion.minioEnabled" .) "true") }}
+{{- /* The volume of this StatefulSet holds the logs. A changed name or selector label loses it. */}}
+{{- $args := include "fusion.minioArgs" . | fromYaml }}
+{{- $_ := set $args "root" . }}
+{{ include "minio.secret" $args }}
+---
+{{ include "minio.service" $args }}
+---
+{{ include "minio.statefulset" $args }}
+{{- end }}

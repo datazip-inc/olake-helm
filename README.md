@@ -42,6 +42,8 @@ Run `helm search repo olake` to see the charts.
 
 Chart documentation is available in [olake directory](./helm/olake/README.md).
 
+Fusion (Iceberg compaction) can also be installed on its own, with the [fusion chart](./helm/fusion/README.md).
+
 ## AI agents and telemetry
 
 An AI agent that drives OLake through the OLake UI API sends `X-OLAKE-AI-AGENT-NAME: <agent name>` on every

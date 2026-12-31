@@ -1,0 +1,134 @@
+suite: Fusion without OLake
+templates: [templates/fusion.yaml, templates/postgresql.yaml, templates/minio.yaml]
+release: { name: fusion, namespace: data }
+tests:
+  - it: installs Fusion with its own PostgreSQL and MinIO by default
+    asserts:
+      - hasDocuments: { count: 12 }
+        template: templates/fusion.yaml
+      - hasDocuments: { count: 3 }
+        template: templates/postgresql.yaml
+      - hasDocuments: { count: 3 }
+        template: templates/minio.yaml
+
+  - it: creates the log bucket in its own MinIO
+    template: templates/fusion.yaml
+    documentIndex: 9
+    set: { s3LogFileStorage.bucket: my-logs }
+    asserts:
+      - equal: { path: "spec.template.spec.initContainers[1].name", value: create-log-bucket }
+      - contains: { path: "spec.template.spec.initContainers[1].env", content: { name: S3_BUCKET, value: my-logs } }
+      - contains: { path: "spec.template.spec.initContainers[1].env", content: { name: S3_ENDPOINT, value: "http://fusion-minio.data.svc.cluster.local:9000" } }
+
+  - it: leaves the bucket of an external S3 alone
+    template: templates/fusion.yaml
+    documentSelector: { path: "$[?(@.kind == 'Deployment')].metadata.name", value: fusion, matchMany: false }
+    set: { minio.enabled: false, s3LogFileStorage.external.existingSecret: my-s3 }
+    asserts:
+      - lengthEqual: { path: "spec.template.spec.initContainers", count: 1 }
+
+  - it: connects the server to them
+    template: templates/fusion.yaml
+    documentIndex: 9
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: OLAKE_S3_ENDPOINT, value: "http://fusion-minio.data.svc.cluster.local:9000" }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: AMS_DATABASE_URL, value: "jdbc:postgresql://$(_AMS_PG_HOST):$(_AMS_PG_PORT)/$(_AMS_PG_DB)" }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: _AMS_PG_HOST, valueFrom: { secretKeyRef: { name: fusion-postgresql-secret, key: host } } }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: AMS_ADMIN__PASSWORD, valueFrom: { secretKeyRef: { name: fusion-auth, key: AdminPassword } } }
+
+  # A changed StatefulSet name, selector or claim template loses the data of existing installs.
+  - it: keeps the names and labels that existing volumes depend on
+    documentSelector: { path: kind, value: StatefulSet }
+    asserts:
+      - equal: { path: metadata.name, value: fusion-postgresql }
+        template: templates/postgresql.yaml
+      - equal:
+          path: spec.selector.matchLabels
+          value: { app.kubernetes.io/name: postgresql, app.kubernetes.io/instance: fusion, app.kubernetes.io/component: database }
+        template: templates/postgresql.yaml
+      - equal: { path: metadata.name, value: fusion-minio }
+        template: templates/minio.yaml
+      - equal:
+          path: spec.selector.matchLabels
+          value: { app.kubernetes.io/name: fusion-minio, app.kubernetes.io/instance: fusion, app.kubernetes.io/component: minio }
+        template: templates/minio.yaml
+
+  - it: creates the database fusion, in a Secret that is not a hook
+    template: templates/postgresql.yaml
+    documentSelector: { path: kind, value: Secret }
+    asserts:
+      - equal: { path: data.database, value: ZnVzaW9u }
+      - isNullOrEmpty: { path: metadata.annotations }
+
+  - it: prefixes the names of a release that is not called fusion
+    set: { postgresql.enabled: true }
+    release: { name: compaction }
+    template: templates/minio.yaml
+    documentSelector: { path: kind, value: StatefulSet }
+    asserts:
+      - equal: { path: metadata.name, value: compaction-fusion-minio }
+
+  - it: uses an external PostgreSQL and S3 from existing Secrets
+    set:
+      postgresql: { enabled: false, external: { existingSecret: my-pg, secretKeys: { host: dbhost } } }
+      minio.enabled: false
+      s3LogFileStorage: { bucket: logs, region: eu-west-1, external: { existingSecret: my-s3 } }
+    asserts:
+      - hasDocuments: { count: 0 }
+        template: templates/postgresql.yaml
+      - hasDocuments: { count: 0 }
+        template: templates/minio.yaml
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: _AMS_PG_HOST, valueFrom: { secretKeyRef: { name: my-pg, key: dbhost } } }
+        template: templates/fusion.yaml
+        documentIndex: 9
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: OLAKE_S3_ACCESS_KEY_ID, valueFrom: { secretKeyRef: { name: my-s3, key: OLAKE_S3_ACCESS_KEY_ID } } }
+        template: templates/fusion.yaml
+        documentIndex: 9
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content: { name: OLAKE_S3_ENDPOINT }
+        template: templates/fusion.yaml
+        documentIndex: 9
+
+  - it: creates a Secret from external PostgreSQL properties
+    template: templates/postgresql.yaml
+    set:
+      postgresql: { enabled: false, external: { properties: { host: db, username: u, password: p } } }
+    asserts:
+      - hasDocuments: { count: 1 }
+      - equal: { path: metadata.name, value: fusion-external-postgresql }
+      - equal: { path: stringData, value: { host: db, port: "5432", fusion_database: fusion, username: u, password: p } }
+
+  - it: puts the IAM role on the service account
+    template: templates/fusion.yaml
+    documentSelector: { path: kind, value: ServiceAccount }
+    set:
+      minio.enabled: false
+      s3LogFileStorage.external.role: { enabled: true, annotations: { role: s3 } }
+    asserts:
+      - equal: { path: metadata.annotations, value: { role: s3 } }
+
+  - it: says what is missing without PostgreSQL
+    template: templates/fusion.yaml
+    set: { postgresql.enabled: false }
+    asserts:
+      - failedTemplate: { errorPattern: "postgresql.enabled is false: set postgresql.external.existingSecret" }
+
+  - it: says what is missing without S3 credentials
+    template: templates/fusion.yaml
+    set: { minio.enabled: false }
+    asserts:
+      - failedTemplate: { errorPattern: "minio.enabled is false: set s3LogFileStorage.external.existingSecret" }

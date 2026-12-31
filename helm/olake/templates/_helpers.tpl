@@ -286,13 +286,34 @@ Return the Temporal secret name
 {{- end }}
 
 {{/*
-Ingestion (olake-workers, Temporal): "true" unless ingestion.enabled is false. Fusion-only installs
-set it to false. The job ServiceAccount still renders, since olake-ui runs as it, and so do the
-GitOps settings (gitops.enabled is meant for installs with ingestion).
+"true", "false", or "" when unset (null or an empty string). Also accepts the strings "true" and
+"false" (--set-string, Argo CD forceString), and fails on any other value.
+*/}}
+{{- define "olake.parseBool" -}}
+{{- $v := .value -}}
+{{- if kindIs "bool" $v -}}
+{{- $v -}}
+{{- else if and (kindIs "string" $v) (has (lower $v) (list "true" "false")) -}}
+{{- lower $v -}}
+{{- else if not (or (kindIs "invalid" $v) (eq (toString $v) "")) -}}
+{{- fail (printf "%s must be true or false, got %q" .key (toString $v)) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Ingestion (olake-workers, Temporal, Elasticsearch): "true" unless ingestion.enabled is false. Fusion-only
+installs set it to false. The job ServiceAccount still renders, since olake-ui runs as it.
 */}}
 {{- define "olake.ingestionEnabled" -}}
-{{- $v := (.Values.ingestion | default dict).enabled -}}
-{{- if kindIs "bool" $v -}}{{ $v }}{{- else -}}true{{- end -}}
+{{- include "olake.parseBool" (dict "key" "ingestion.enabled" "value" (.Values.ingestion | default dict).enabled) | default "true" -}}
+{{- end -}}
+
+{{/*
+A Fusion installed with the separate fusion chart: "true" or "false". `helm upgrade --reuse-values` from
+an older chart has no fusion.external, which means false.
+*/}}
+{{- define "olake.fusionExternal" -}}
+{{- include "olake.parseBool" (dict "key" "fusion.external.enabled" "value" (.Values.fusion.external | default dict).enabled) | default "false" -}}
 {{- end -}}
 
 {{/*
@@ -305,14 +326,79 @@ cluster and therefore get Fusion on. The same goes for `helm upgrade --dry-run` 
 helm-diff, which show Fusion being added when the real upgrade does not add it; `--dry-run=server` is
 accurate. The check looks for the "<fullname>-fusion" Deployment, so changing fullnameOverride or
 nameOverride on upgrade (with fusion.enabled unset) removes Fusion.
+fusion.external.enabled turns the Fusion of this release off: two Fusion servers must not share a database.
 */}}
 {{- define "olake.fusionEnabled" -}}
-{{- $v := .Values.fusion.enabled -}}
-{{- if kindIs "bool" $v -}}
+{{- $v := include "olake.parseBool" (dict "key" "fusion.enabled" "value" .Values.fusion.enabled) -}}
+{{- if eq (include "olake.fusionExternal" .) "true" -}}
+{{- if eq $v "true" -}}
+{{- fail "fusion.enabled and fusion.external.enabled are both true. Set fusion.enabled to false to use the separate fusion chart, or fusion.external.enabled to false to use the Fusion of this release" -}}
+{{- end -}}
+false
+{{- else if $v -}}
 {{- $v -}}
 {{- else if and .Release.IsUpgrade (lookup "v1" "ConfigMap" .Release.Namespace "kube-root-ca.crt") (not (lookup "apps/v1" "Deployment" .Release.Namespace (printf "%s-fusion" (include "olake.fullname" .)))) -}}
 false
 {{- else -}}
 true
 {{- end -}}
+{{- end -}}
+
+{{/*
+Fills the dict that the templates of the fusion chart take (see helm/fusion/templates/_helpers.tpl) with
+the names and settings of this release. It holds "root" on entry.
+*/}}
+{{- define "olake.fusionContext" -}}
+{{- $root := .root }}
+{{- $v := $root.Values }}
+{{- $name := printf "%s-fusion" (include "olake.fullname" $root) }}
+
+{{- $auth := dict "create" true "secret" $name "keys" (dict "username" "AdminUsername" "password" "AdminPassword") "username" $v.olakeUI.initUser.adminUser.username "password" $v.olakeUI.initUser.adminUser.password }}
+{{- with $v.olakeUI.initUser.existingSecret }}
+{{- $keys := $v.olakeUI.initUser.secretKeys }}
+{{- $auth = dict "create" false "secret" . "keys" (dict "username" (required "A username key must be provided in olakeUI.initUser.secretKeys" $keys.username) "password" (required "A password key must be provided in olakeUI.initUser.secretKeys" $keys.password)) }}
+{{- end }}
+
+{{- $pg := dict "secret" (include "olake.postgresql.secretName" $root) "image" $v.postgresql.image "urlFromSecret" false }}
+{{- if $v.postgresql.enabled }}
+{{- $_ := set $pg "keys" (dict "host" "host" "port" "port" "username" "username" "password" "password" "database" "fusion_database") }}
+{{- $_ := set $pg "url" "jdbc:postgresql://postgresql:5432/fusion" }}
+{{- else }}
+{{- $k := $v.postgresql.external.secretKeys }}
+{{- $p := $v.postgresql.external.properties }}
+{{- $_ := set $pg "keys" (dict "host" $k.host "port" $k.port "username" $k.username "password" $k.password "database" $k.fusion_database) }}
+{{- $_ := set $pg "url" (printf "jdbc:postgresql://%s:%s/%s" $p.host ($p.port | toString) ($p.fusion_database | default "fusion")) }}
+{{- if $v.postgresql.external.existingSecret }}
+{{- $_ := set $pg "urlFromSecret" true }}
+{{- else }}
+{{- $_ := set $pg "database" ($p.fusion_database | default "fusion") }}
+{{- end }}
+{{- end }}
+
+{{- $storage := dict "mode" (include "olake.storageMode" $root) }}
+{{- if eq $storage.mode "s3" }}
+{{- $s3 := $v.s3LogFileStorage }}
+{{- $storage = dict "mode" "s3" "bucket" $s3.bucket "region" $s3.region "prefix" $s3.prefix "endpoint" (include "olake.s3Endpoint" $root) "secret" (include "olake.s3CredentialsSecretName" $root) }}
+{{- else }}
+{{- $_ := set $storage "claim" (include "olake.sharedStoragePVC" $root) }}
+{{- end }}
+
+{{- /* On the same annotation, fusion wins (Glue IRSA, etc.), then the job ServiceAccount, then S3 log storage IRSA. */}}
+{{- $annotations := include "olake.s3IRSAAnnotations" $root | fromYaml | default dict }}
+{{- if $v.global.jobServiceAccount.create }}
+{{- $annotations = mergeOverwrite $annotations (deepCopy ($v.global.jobServiceAccount.annotations | default dict)) }}
+{{- end }}
+{{- $annotations = mergeOverwrite $annotations (deepCopy ($v.fusion.serviceAccount.annotations | default dict)) }}
+
+{{- $_ := set . "values" $v.fusion }}
+{{- $_ := set . "name" $name }}
+{{- $_ := set . "nameLabel" (printf "%s-fusion" (include "olake.name" $root)) }}
+{{- $_ := set . "labels" (include "olake.labels" $root | fromYaml) }}
+{{- $_ := set . "serviceAccountCreate" $v.fusion.serviceAccount.create }}
+{{- $_ := set . "serviceAccountName" (include "olake.fusionServiceAccountName" $root) }}
+{{- $_ := set . "serviceAccountAnnotations" $annotations }}
+{{- $_ := set . "auth" $auth }}
+{{- $_ := set . "postgresql" $pg }}
+{{- $_ := set . "storage" $storage }}
+{{- $_ := set . "checksums" dict }}
 {{- end -}}

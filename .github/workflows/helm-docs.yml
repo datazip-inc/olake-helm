@@ -8,6 +8,7 @@ on:
       - 'helm/olake/OLAKE_README.md.gotmpl'
       - 'helm/olake/OLAKE_README.md'
       - 'helm/common/**'
+      - 'helm/fusion/**'
       - 'scripts/helm-docs.sh'
       - 'Makefile'
       - '.github/workflows/helm-docs.yml'

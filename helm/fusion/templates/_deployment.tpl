@@ -1,71 +1,71 @@
-{{- if eq (include "olake.fusionEnabled" .) "true" }}
+{{- define "fusion.deployment" }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "olake.fullname" . }}-fusion
-  namespace: {{ include "olake.namespace" . }}
+  name: {{ $.name }}
+  namespace: {{ $.root.Release.Namespace }}
   labels:
-    app.kubernetes.io/name: {{ include "olake.name" . }}-fusion
-    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/name: {{ $.nameLabel }}
+    app.kubernetes.io/instance: {{ $.root.Release.Name }}
     app.kubernetes.io/component: fusion
 spec:
   replicas: 1
-  # TODO: remove this when the dual registration issue is resolved.
+  # Two Fusion servers must never run against the same database, so the old pod stops first.
   strategy:
     type: Recreate
   selector:
     matchLabels:
-      app.kubernetes.io/name: {{ include "olake.name" . }}-fusion
-      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/name: {{ $.nameLabel }}
+      app.kubernetes.io/instance: {{ $.root.Release.Name }}
       app.kubernetes.io/component: fusion
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: {{ include "olake.name" . }}-fusion
-        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/name: {{ $.nameLabel }}
+        app.kubernetes.io/instance: {{ $.root.Release.Name }}
         app.kubernetes.io/component: fusion
-        {{- with .Values.fusion.podLabels }}
+        {{- with $.values.podLabels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
       annotations:
-        checksum/fusion-config: {{ include (print $.Template.BasePath "/fusion/configmap.yaml") . | sha256sum }}
-        {{- with .Values.global.podAnnotations }}
+        # The last newline keeps the checksum of olake 0.0.42 and older, so an upgrade does not restart Fusion.
+        checksum/fusion-config: {{ include "fusion.configmap" . | printf "%s\n" | sha256sum }}
+        {{- with $.checksums }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
-        {{- with .Values.fusion.podAnnotations }}
+        {{- with $.root.Values.global.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- with $.values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
     spec:
-      {{- with .Values.fusion.nodeSelector }}
+      {{- with $.values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with .Values.fusion.affinity }}
+      {{- with $.values.affinity }}
       affinity:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with .Values.fusion.tolerations }}
+      {{- with $.values.tolerations }}
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with .Values.global.imagePullSecrets }}
+      {{- with $.root.Values.global.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with .Values.fusion.securityContext }}
+      {{- with $.values.securityContext }}
       securityContext:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      serviceAccountName: {{ include "olake.fusionServiceAccountName" . }}
-      {{- $pgKeys := dict "host" "host" "port" "port" "username" "username" "password" "password" "fusion_database" "fusion_database" }}
-      {{- if not .Values.postgresql.enabled }}
-      {{- $pgKeys = .Values.postgresql.external.secretKeys }}
-      {{- end }}
+      serviceAccountName: {{ $.serviceAccountName }}
       initContainers:
       # Creates Fusion's database when it does not exist, on the built-in or an external PostgreSQL.
       # An existing database is only connected to; creating one needs the CREATEDB permission.
       - name: create-fusion-database
-        image: "{{ include "olake.registryBase" . }}/{{ .Values.postgresql.image.repository }}:{{ .Values.postgresql.image.tag }}"
+        image: "{{ include "fusion.registryBase" $.root }}/{{ $.postgresql.image.repository }}:{{ $.postgresql.image.tag }}"
         imagePullPolicy: IfNotPresent
         command: ["bash", "-c"]
         args:
@@ -97,36 +97,67 @@ spec:
           - name: POSTGRES_HOST
             valueFrom:
               secretKeyRef:
-                name: {{ include "olake.postgresql.secretName" . }}
-                key: {{ $pgKeys.host }}
+                name: {{ $.postgresql.secret }}
+                key: {{ $.postgresql.keys.host }}
           - name: POSTGRES_PORT
             valueFrom:
               secretKeyRef:
-                name: {{ include "olake.postgresql.secretName" . }}
-                key: {{ $pgKeys.port }}
+                name: {{ $.postgresql.secret }}
+                key: {{ $.postgresql.keys.port }}
           - name: POSTGRES_USER
             valueFrom:
               secretKeyRef:
-                name: {{ include "olake.postgresql.secretName" . }}
-                key: {{ $pgKeys.username }}
+                name: {{ $.postgresql.secret }}
+                key: {{ $.postgresql.keys.username }}
           - name: POSTGRES_PASSWORD
             valueFrom:
               secretKeyRef:
-                name: {{ include "olake.postgresql.secretName" . }}
-                key: {{ $pgKeys.password }}
+                name: {{ $.postgresql.secret }}
+                key: {{ $.postgresql.keys.password }}
           - name: POSTGRES_DATABASE
-            {{- if or .Values.postgresql.enabled .Values.postgresql.external.existingSecret }}
+            {{- if $.postgresql.database }}
+            value: {{ $.postgresql.database | quote }}
+            {{- else }}
             valueFrom:
               secretKeyRef:
-                name: {{ include "olake.postgresql.secretName" . }}
-                key: {{ $pgKeys.fusion_database }}
-            {{- else }}
-            value: {{ .Values.postgresql.external.properties.fusion_database | default "fusion" | quote }}
+                name: {{ $.postgresql.secret }}
+                key: {{ $.postgresql.keys.database }}
             {{- end }}
+      {{- with $.storage.createBucketImage }}
+      # OLake creates the log bucket itself; without OLake nothing else would, and the run logs would be lost.
+      - name: create-log-bucket
+        image: {{ . | quote }}
+        imagePullPolicy: IfNotPresent
+        command: ["sh", "-c"]
+        args:
+          - |
+            export MC_CONFIG_DIR=/tmp/mc
+            echo "Waiting for MinIO at ${S3_ENDPOINT}..."
+            until mc alias set logs "${S3_ENDPOINT}" "${S3_ACCESS_KEY}" "${S3_SECRET_KEY}" >/dev/null 2>&1; do
+              echo "MinIO is not ready yet. Waiting..."
+              sleep 2
+            done
+            mc mb --ignore-existing "logs/${S3_BUCKET}"
+        env:
+          - name: S3_ENDPOINT
+            value: {{ $.storage.endpoint | quote }}
+          - name: S3_BUCKET
+            value: {{ $.storage.bucket | quote }}
+          - name: S3_ACCESS_KEY
+            valueFrom:
+              secretKeyRef:
+                name: {{ $.storage.secret }}
+                key: OLAKE_S3_ACCESS_KEY_ID
+          - name: S3_SECRET_KEY
+            valueFrom:
+              secretKeyRef:
+                name: {{ $.storage.secret }}
+                key: OLAKE_S3_SECRET_ACCESS_KEY
+      {{- end }}
       containers:
         - name: fusion
-          image: "{{ include "olake.registryBase" . }}/{{ .Values.fusion.image.repository }}:{{ .Values.fusion.image.tag }}"
-          imagePullPolicy: {{ .Values.fusion.image.pullPolicy }}
+          image: "{{ include "fusion.registryBase" $.root }}/{{ $.values.image.repository }}:{{ $.values.image.tag }}"
+          imagePullPolicy: {{ $.values.image.pullPolicy }}
           command: [ "/entrypoint.sh", "ams" ]
           ports:
             - name: rest
@@ -139,7 +170,7 @@ spec:
             - name: fusion-config
               mountPath: /usr/local/amoro/conf/config.yaml
               subPath: config.yaml
-            {{- if eq (include "olake.storageMode" .) "nfs" }}
+            {{- if eq $.storage.mode "nfs" }}
             - name: shared-storage
               mountPath: /data/fusion-logs
               subPath: fusion-logs
@@ -155,86 +186,97 @@ spec:
               value: "/data/fusion-logs"
             # Log storage configuration
             - name: OLAKE_STORAGE_MODE
-              value: {{ include "olake.storageMode" . | quote }}
-            {{- if eq (include "olake.storageMode" .) "s3" }}
+              value: {{ $.storage.mode | quote }}
+            {{- if eq $.storage.mode "s3" }}
+            {{- if $.storage.configMap }}
+            {{- range $key := list "OLAKE_S3_BUCKET" "OLAKE_S3_REGION" "OLAKE_S3_PREFIX" "OLAKE_S3_ENDPOINT" }}
+            - name: {{ $key }}
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ $.storage.configMap }}
+                  key: {{ $key }}
+                  {{- if has $key (list "OLAKE_S3_PREFIX" "OLAKE_S3_ENDPOINT") }}
+                  optional: true
+                  {{- end }}
+            {{- end }}
+            {{- else }}
             - name: OLAKE_S3_BUCKET
-              value: {{ required "s3LogFileStorage.bucket is required when S3 log storage is active" .Values.s3LogFileStorage.bucket | quote }}
+              value: {{ $.storage.bucket | quote }}
             - name: OLAKE_S3_REGION
-              value: {{ required "s3LogFileStorage.region is required when S3 log storage is active" .Values.s3LogFileStorage.region | quote }}
-            {{- if .Values.s3LogFileStorage.prefix }}
+              value: {{ $.storage.region | quote }}
+            {{- with $.storage.prefix }}
             - name: OLAKE_S3_PREFIX
-              value: {{ .Values.s3LogFileStorage.prefix | quote }}
+              value: {{ . | quote }}
             {{- end }}
-            {{- $endpoint := include "olake.s3Endpoint" . -}}
-            {{- if $endpoint }}
+            {{- with $.storage.endpoint }}
             - name: OLAKE_S3_ENDPOINT
-              value: {{ $endpoint | quote }}
+              value: {{ . | quote }}
             {{- end }}
-            {{- $s3Secret := include "olake.s3CredentialsSecretName" . -}}
-            {{- if $s3Secret }}
+            {{- end }}
+            {{- with $.storage.secret }}
             - name: OLAKE_S3_ACCESS_KEY_ID
               valueFrom:
                 secretKeyRef:
-                  name: {{ $s3Secret }}
+                  name: {{ . }}
                   key: OLAKE_S3_ACCESS_KEY_ID
             - name: OLAKE_S3_SECRET_ACCESS_KEY
               valueFrom:
                 secretKeyRef:
-                  name: {{ $s3Secret }}
+                  name: {{ . }}
                   key: OLAKE_S3_SECRET_ACCESS_KEY
             {{- end }}
             {{- end }}
-            {{- range $key, $value := .Values.global.env }}
+            {{- range $key, $value := $.root.Values.global.env }}
             - name: {{ $key }}
               value: {{ $value | quote }}
             {{- end }}
-            {{- range $key, $value := .Values.fusion.env }}
+            {{- range $key, $value := $.values.env }}
             - name: {{ $key }}
               value: {{ $value | quote }}
             {{- end }}
             - name: "AMS_ADMIN__USERNAME"
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.olakeUI.initUser.existingSecret | default (printf "%s-fusion" (include "olake.fullname" .)) }}
-                  key: {{ if .Values.olakeUI.initUser.existingSecret }}{{ required "A username key must be provided in olakeUI.initUser.secretKeys" .Values.olakeUI.initUser.secretKeys.username }}{{ else }}AdminUsername{{ end }}
+                  name: {{ $.auth.secret }}
+                  key: {{ $.auth.keys.username }}
             - name: "AMS_ADMIN__PASSWORD"
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.olakeUI.initUser.existingSecret | default (printf "%s-fusion" (include "olake.fullname" .)) }}
-                  key: {{ if .Values.olakeUI.initUser.existingSecret }}{{ required "A password key must be provided in olakeUI.initUser.secretKeys" .Values.olakeUI.initUser.secretKeys.password }}{{ else }}AdminPassword{{ end }}
+                  name: {{ $.auth.secret }}
+                  key: {{ $.auth.keys.password }}
             - name: AMS_DATABASE_USERNAME
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "olake.postgresql.secretName" . }}
-                  key: {{ if .Values.postgresql.enabled }}username{{ else }}{{ .Values.postgresql.external.secretKeys.username }}{{ end }}
+                  name: {{ $.postgresql.secret }}
+                  key: {{ $.postgresql.keys.username }}
             - name: AMS_DATABASE_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "olake.postgresql.secretName" . }}
-                  key: {{ if .Values.postgresql.enabled }}password{{ else }}{{ .Values.postgresql.external.secretKeys.password }}{{ end }}
-            {{- if and (not .Values.postgresql.enabled) .Values.postgresql.external.existingSecret }}
+                  name: {{ $.postgresql.secret }}
+                  key: {{ $.postgresql.keys.password }}
+            {{- if $.postgresql.urlFromSecret }}
             - name: _AMS_PG_HOST
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "olake.postgresql.secretName" . }}
-                  key: {{ .Values.postgresql.external.secretKeys.host }}
+                  name: {{ $.postgresql.secret }}
+                  key: {{ $.postgresql.keys.host }}
             - name: _AMS_PG_PORT
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "olake.postgresql.secretName" . }}
-                  key: {{ .Values.postgresql.external.secretKeys.port }}
+                  name: {{ $.postgresql.secret }}
+                  key: {{ $.postgresql.keys.port }}
             - name: _AMS_PG_DB
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "olake.postgresql.secretName" . }}
-                  key: {{ .Values.postgresql.external.secretKeys.fusion_database }}
+                  name: {{ $.postgresql.secret }}
+                  key: {{ $.postgresql.keys.database }}
             - name: AMS_DATABASE_URL
               value: "jdbc:postgresql://$(_AMS_PG_HOST):$(_AMS_PG_PORT)/$(_AMS_PG_DB)"
             {{- end }}
           {{- $defaultResources := dict
             "requests" (dict "memory" "512Mi" "cpu" "500m")
           }}
-          {{- $resources := mergeOverwrite $defaultResources (.Values.fusion.resources | default dict) }}
+          {{- $resources := mergeOverwrite $defaultResources ($.values.resources | default dict) }}
           resources:
             {{- toYaml $resources | nindent 12 }}
           {{- $defaultLivenessProbe := dict
@@ -245,7 +287,7 @@ spec:
             "successThreshold" 1
             "httpGet" (dict "path" "/api/ams/v1/health/status" "port" "rest")
           }}
-          {{- $livenessProbe := mergeOverwrite $defaultLivenessProbe (.Values.fusion.livenessProbe | default dict) }}
+          {{- $livenessProbe := mergeOverwrite $defaultLivenessProbe ($.values.livenessProbe | default dict) }}
           livenessProbe:
             {{- toYaml $livenessProbe | nindent 12 }}
           {{- $defaultReadinessProbe := dict
@@ -256,20 +298,19 @@ spec:
             "successThreshold" 1
             "httpGet" (dict "path" "/api/ams/v1/versionInfo" "port" "rest")
           }}
-          {{- $readinessProbe := mergeOverwrite $defaultReadinessProbe (.Values.fusion.readinessProbe | default dict) }}
+          {{- $readinessProbe := mergeOverwrite $defaultReadinessProbe ($.values.readinessProbe | default dict) }}
           readinessProbe:
             {{- toYaml $readinessProbe | nindent 12 }}
       volumes:
         - name: fusion-config
           configMap:
-            name: {{ include "olake.fullname" . }}-fusion-config
-        {{- if eq (include "olake.storageMode" .) "nfs" }}
+            name: {{ $.name }}-config
+        {{- if eq $.storage.mode "nfs" }}
         - name: shared-storage
           persistentVolumeClaim:
-            claimName: {{ include "olake.sharedStoragePVC" . }}
+            claimName: {{ $.storage.claim }}
         {{- else }}
         - name: fusion-logs
           emptyDir: {}
         {{- end }}
 {{- end }}
- 
